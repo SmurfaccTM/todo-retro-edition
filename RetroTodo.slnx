@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RetroTodo.App/RetroTodo.App.csproj" />
+    <Project Path="src/RetroTodo.Core/RetroTodo.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RetroTodo.Core.Tests/RetroTodo.Core.Tests.csproj" />
+  </Folder>
+</Solution>

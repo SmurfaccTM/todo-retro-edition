@@ -1,0 +1,21 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <LinearGradientBrush x:Key="PaperBrush" StartPoint="0,0" EndPoint="0.25,1">
+        <GradientStop Color="#FFFDF6A6" Offset="0"/>
+        <GradientStop Color="#FFFBEE84" Offset="0.75"/>
+        <GradientStop Color="#FFF3DF6A" Offset="1"/>
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="PaperEdgeBrush" Color="#FFDCC75A"/>
+    <LinearGradientBrush x:Key="PaperCurlBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#FFFFFBD0" Offset="0"/>
+        <GradientStop Color="#FFF0DC72" Offset="0.45"/>
+        <GradientStop Color="#FFC7AE42" Offset="0.55"/>
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="RuleBrush" Color="#6689AECF"/>
+    <SolidColorBrush x:Key="InkBrush" Color="#FF1F2F6B"/>
+    <SolidColorBrush x:Key="FadedInkBrush" Color="#FF5F5A35"/>
+    <SolidColorBrush x:Key="RedPenBrush" Color="#FFB3201B"/>
+    <SolidColorBrush x:Key="HoverBrush" Color="#33A08A20"/>
+    <SolidColorBrush x:Key="FieldBrush" Color="#66FFFFFF"/>
+    <FontFamily x:Key="HandFont">Segoe Print, Segoe UI</FontFamily>
+</ResourceDictionary>
