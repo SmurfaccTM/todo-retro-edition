@@ -4,9 +4,9 @@ using Microsoft.Data.Sqlite;
 namespace RetroTodo.Core;
 
 /// <summary>Saves tasks and settings in a local SQLite file. Every change is written immediately.</summary>
-public sealed class TaskStore : IDisposable
+public sealed partial class TaskStore : IDisposable
 {
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 3;
     private readonly SqliteConnection _db;
 
     public TaskStore(string path)
@@ -27,70 +27,111 @@ public sealed class TaskStore : IDisposable
 
     public IReadOnlyList<TaskItem> GetTasks()
     {
-        using var cmd = Command(
-            "SELECT id, title, notes, due, completed_at, sort_order FROM tasks WHERE deleted = 0 ORDER BY sort_order, rowid");
+        using var cmd = Command($"SELECT {TaskColumns} FROM tasks WHERE deleted = 0 ORDER BY sort_order, rowid");
         using var r = cmd.ExecuteReader();
         var tasks = new List<TaskItem>();
         while (r.Read())
-        {
-            tasks.Add(new TaskItem
-            {
-                Id = r.GetString(0),
-                Title = r.GetString(1),
-                Notes = r.GetString(2),
-                Due = r.IsDBNull(3) ? null : DateOnly.ParseExact(r.GetString(3), "yyyy-MM-dd", CultureInfo.InvariantCulture),
-                CompletedAt = r.IsDBNull(4) ? null : DateTimeOffset.Parse(r.GetString(4), CultureInfo.InvariantCulture),
-                SortOrder = r.GetDouble(5),
-            });
-        }
+            tasks.Add(ReadTask(r));
         return tasks;
     }
 
-    /// <summary>Adds a task to the bottom of the note.</summary>
-    public TaskItem Add(string title)
+    /// <summary>Adds a task to the bottom of a list.</summary>
+    public TaskItem Add(string title, string listId = TaskList.Default, DateOnly? due = null)
     {
         title = title.Trim();
         ArgumentException.ThrowIfNullOrEmpty(title);
 
-        using var next = Command("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM tasks");
         var task = new TaskItem
         {
             Id = Guid.NewGuid().ToString("N"),
             Title = title,
-            SortOrder = Convert.ToDouble(next.ExecuteScalar(), CultureInfo.InvariantCulture),
+            Due = due,
+            ListId = listId,
+            SortOrder = NextSortOrder(),
         };
-        using var cmd = Command("INSERT INTO tasks (id, title, sort_order) VALUES ($id, $title, $order)",
-            ("$id", task.Id), ("$title", task.Title), ("$order", task.SortOrder));
-        cmd.ExecuteNonQuery();
+        Execute("INSERT INTO tasks (id, title, due, list_id, sort_order) VALUES ($id, $title, $due, $list, $order)",
+            ("$id", task.Id), ("$title", task.Title), ("$due", FormatDate(due)), ("$list", listId), ("$order", task.SortOrder));
         return task;
     }
 
-    public void Update(TaskItem task)
+    /// <summary>Saves the text, date and tick. Moving a task is separate.</summary>
+    public void Update(TaskItem task) => Execute(
+        "UPDATE tasks SET title = $title, notes = $notes, due = $due, completed_at = $done WHERE id = $id",
+        ("$id", task.Id), ("$title", task.Title), ("$notes", task.Notes), ("$due", FormatDate(task.Due)),
+        ("$done", task.CompletedAt?.ToString("O", CultureInfo.InvariantCulture)));
+
+    /// <summary>Puts a task under a parent (or none), right after a sibling (or first). Its subtasks come along.</summary>
+    public void Move(string id, string? parentId, string? previousId) => InTransaction(() =>
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(task.Title);
-        using var cmd = Command(
+        var tasks = GetTasks();
+        var task = tasks.Single(t => t.Id == id);
+        task.ParentId = parentId;
+        task.SortOrder = previousId is null ? double.MinValue : tasks.Single(t => t.Id == previousId).SortOrder + 0.5;
+        Execute("UPDATE tasks SET parent_id = $parent, moved = moved + 1 WHERE id = $id", ("$id", id), ("$parent", parentId));
+
+        var next = 1;
+        foreach (var t in TaskOrder.Arrange(tasks.Where(t => t.ListId == task.ListId && !t.IsCompleted)))
+            SetSortOrder(t.Id, next++);
+    });
+
+    /// <summary>Moves a task and its subtasks to the bottom of another list.</summary>
+    public void MoveToList(string id, string listId) => InTransaction(() =>
+    {
+        var order = NextSortOrder();
+        Execute(
             """
-            UPDATE tasks SET title = $title, notes = $notes, due = $due, completed_at = $done, sort_order = $order
-            WHERE id = $id
-            """,
-            ("$id", task.Id), ("$title", task.Title), ("$notes", task.Notes),
-            ("$due", task.Due?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
-            ("$done", task.CompletedAt?.ToString("O", CultureInfo.InvariantCulture)),
-            ("$order", task.SortOrder));
-        cmd.ExecuteNonQuery();
+            UPDATE tasks SET sort_order = $order + CASE WHEN id = $id THEN 0 ELSE sort_order END WHERE id = $id OR parent_id = $id;
+            UPDATE tasks SET list_id = $list, moved = moved + 1 WHERE id = $id OR parent_id = $id;
+            UPDATE tasks SET parent_id = NULL WHERE id = $id;
+            """, ("$id", id), ("$list", listId), ("$order", order));
+    });
+
+    public IReadOnlyList<TaskList> GetLists() =>
+        GetSyncLists().Where(l => !l.Deleted).Select(l => new TaskList(l.Id, l.Title)).ToList();
+
+    public TaskList AddList(string title)
+    {
+        title = title.Trim();
+        ArgumentException.ThrowIfNullOrEmpty(title);
+        var list = new TaskList(Guid.NewGuid().ToString("N"), title);
+        Execute("INSERT INTO lists (id, title, sort_order) SELECT $id, $title, MAX(sort_order) + 1 FROM lists",
+            ("$id", list.Id), ("$title", title));
+        return list;
+    }
+
+    public void RenameList(string id, string title)
+    {
+        title = title.Trim();
+        ArgumentException.ThrowIfNullOrEmpty(title);
+        Execute("UPDATE lists SET title = $title WHERE id = $id", ("$id", id), ("$title", title));
+    }
+
+    /// <summary>Deletes a list and every task in it. This cannot be undone.</summary>
+    public void DeleteList(string id)
+    {
+        if (id == TaskList.Default) throw new InvalidOperationException("The main list cannot be deleted.");
+        InTransaction(() => Execute(
+            $"""
+            -- Google still has these in the list they came from, so they must be deleted there.
+            UPDATE tasks SET deleted = {Final}, list_id = base_list WHERE list_id = $id AND remote_id IS NOT NULL AND base_list <> $id;
+            DELETE FROM tasks WHERE list_id = $id;
+            UPDATE lists SET deleted = 1 WHERE id = $id;
+            DELETE FROM lists WHERE id = $id AND remote_id IS NULL AND create_started = 0;
+            """, ("$id", id)));
     }
 
     /// <summary>Hides a task but keeps it, so it can be restored.</summary>
-    public void Delete(string id) => SetDeleted(id, true);
+    public void Delete(string id) => SetDeleted(id, Undoable);
 
-    public void Restore(string id) => SetDeleted(id, false);
+    public void Restore(string id) => SetDeleted(id, 0);
 
-    /// <summary>Permanently removes deleted tasks. Call at startup, when nothing can be undone any more.</summary>
-    public int PurgeDeleted()
-    {
-        using var cmd = Command("DELETE FROM tasks WHERE deleted = 1");
-        return cmd.ExecuteNonQuery();
-    }
+    /// <summary>Ends the chance to undo. A task that Google knows about is kept, hidden, until it is deleted there too.</summary>
+    public void FinishDelete(string id) => Execute(
+        $"UPDATE tasks SET deleted = {Final} WHERE id = $id AND deleted = {Undoable}; {RemoveFinished}", ("$id", id));
+
+    /// <summary>Finishes every delete left over from last time. Call at startup, when nothing can be undone any more.</summary>
+    public void FinishAllDeletes() => Execute(
+        $"UPDATE tasks SET deleted = {Final} WHERE deleted = {Undoable}; {RemoveFinished}");
 
     public string? GetSetting(string key)
     {
@@ -108,12 +149,36 @@ public sealed class TaskStore : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private void SetDeleted(string id, bool deleted)
+    private void SetDeleted(string id, int deleted) =>
+        Execute("UPDATE tasks SET deleted = $deleted WHERE id = $id", ("$id", id), ("$deleted", deleted));
+
+    private void Execute(string sql, params (string Name, object? Value)[] args)
     {
-        using var cmd = Command("UPDATE tasks SET deleted = $deleted WHERE id = $id",
-            ("$id", id), ("$deleted", deleted ? 1 : 0));
+        using var cmd = Command(sql, args);
         cmd.ExecuteNonQuery();
     }
+
+    private double NextSortOrder()
+    {
+        using var cmd = Command("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM tasks");
+        return Convert.ToDouble(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
+
+    private const string TaskColumns = "id, title, notes, due, completed_at, sort_order, list_id, parent_id";
+
+    private static TaskItem ReadTask(SqliteDataReader r) => new()
+    {
+        Id = r.GetString(0),
+        Title = r.GetString(1),
+        Notes = r.GetString(2),
+        Due = r.IsDBNull(3) ? null : ParseDate(r.GetString(3)),
+        CompletedAt = r.IsDBNull(4) ? null : DateTimeOffset.Parse(r.GetString(4), CultureInfo.InvariantCulture),
+        SortOrder = r.GetDouble(5),
+        ListId = r.GetString(6),
+        ParentId = Text(r, 7),
+    };
+
+    private static string? Text(SqliteDataReader r, int column) => r.IsDBNull(column) ? null : r.GetString(column);
 
     private void Migrate()
     {
@@ -121,26 +186,63 @@ public sealed class TaskStore : IDisposable
         var version = Convert.ToInt32(read.ExecuteScalar(), CultureInfo.InvariantCulture);
         if (version > SchemaVersion)
             throw new InvalidOperationException("These tasks were saved by a newer version of To Do - Retro Edition.");
-        if (version == SchemaVersion)
-            return;
-
-        using var create = Command(
-            $"""
-            BEGIN;
-            CREATE TABLE tasks (
-                id TEXT PRIMARY KEY,
-                title TEXT NOT NULL,
-                notes TEXT NOT NULL DEFAULT '',
-                due TEXT,
-                completed_at TEXT,
-                sort_order REAL NOT NULL,
-                deleted INTEGER NOT NULL DEFAULT 0
-            );
-            CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            PRAGMA user_version = {SchemaVersion};
-            COMMIT;
-            """);
-        create.ExecuteNonQuery();
+        if (version < 1)
+            Execute(
+                """
+                BEGIN;
+                CREATE TABLE tasks (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    notes TEXT NOT NULL DEFAULT '',
+                    due TEXT,
+                    completed_at TEXT,
+                    sort_order REAL NOT NULL,
+                    deleted INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                PRAGMA user_version = 1;
+                COMMIT;
+                """);
+        if (version < 2) // Google sync: what Google had for each task when we last agreed
+            Execute(
+                """
+                BEGIN;
+                ALTER TABLE tasks ADD COLUMN remote_id TEXT;
+                ALTER TABLE tasks ADD COLUMN base_title TEXT;
+                ALTER TABLE tasks ADD COLUMN base_notes TEXT;
+                ALTER TABLE tasks ADD COLUMN base_due TEXT;
+                ALTER TABLE tasks ADD COLUMN base_done INTEGER;
+                ALTER TABLE tasks ADD COLUMN create_started INTEGER NOT NULL DEFAULT 0;
+                CREATE UNIQUE INDEX tasks_remote_id ON tasks (remote_id);
+                PRAGMA user_version = 2;
+                COMMIT;
+                """);
+        if (version < 3) // several lists, subtasks and moving; everything so far belongs to the main list
+            Execute(
+                """
+                BEGIN;
+                CREATE TABLE lists (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    sort_order REAL NOT NULL,
+                    remote_id TEXT UNIQUE,
+                    base_title TEXT,
+                    updated TEXT,
+                    create_started INTEGER NOT NULL DEFAULT 0,
+                    deleted INTEGER NOT NULL DEFAULT 0
+                );
+                INSERT INTO lists (id, title, sort_order, remote_id, updated) VALUES ('default', 'My Tasks', 0,
+                    (SELECT value FROM settings WHERE key = 'google.list'),
+                    (SELECT NULLIF(value, '') FROM settings WHERE key = 'google.updated'));
+                DELETE FROM settings WHERE key = 'google.updated';
+                ALTER TABLE tasks ADD COLUMN list_id TEXT NOT NULL DEFAULT 'default';
+                ALTER TABLE tasks ADD COLUMN base_list TEXT;
+                ALTER TABLE tasks ADD COLUMN parent_id TEXT;
+                ALTER TABLE tasks ADD COLUMN moved INTEGER NOT NULL DEFAULT 0;
+                UPDATE tasks SET base_list = 'default' WHERE remote_id IS NOT NULL OR create_started = 1;
+                PRAGMA user_version = 3;
+                COMMIT;
+                """);
     }
 
     private SqliteCommand Command(string sql, params (string Name, object? Value)[] args)

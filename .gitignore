@@ -487,3 +487,6 @@ credentials*.json
 *.db
 *.db-wal
 *.db-shm
+
+# Demo recordings show personal tasks
+demo/

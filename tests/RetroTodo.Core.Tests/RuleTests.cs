@@ -28,4 +28,18 @@ public class RuleTests
     [InlineData(600, 1000, 50, 220, true)]    // never smaller than the minimum
     public void Note_grows_then_scrolls(double wanted, double work, double below, double height, bool scrolls)
         => Assert.Equal((height, scrolls), NoteHeight.Fit(wanted, work, below));
+
+    // Rows: a, a1 and a2 (subtasks of a), b
+    [Theory]
+    [InlineData(0, true, true, 0, null, null)] // nothing above to belong to
+    [InlineData(1, false, true, 1, "a", null)] // above a's first subtask
+    [InlineData(2, false, true, 2, "a", "a1")] // between subtasks
+    [InlineData(3, false, true, 3, null, "a")] // below the family, held left
+    [InlineData(3, true, true, 3, "a", "a2")] // below the family, held right
+    [InlineData(4, true, true, 4, "b", null)]
+    [InlineData(4, false, true, 4, null, "b")]
+    [InlineData(1, true, false, 3, null, "a")] // a task with subtasks skips past the family
+    public void Dropping_a_task(int gap, bool wantSub, bool canBeSub, int landsAt, string? parent, string? previous) =>
+        Assert.Equal(new DropPlace(landsAt, parent, previous),
+            TaskOrder.Drop([("a", null), ("a1", "a"), ("a2", "a"), ("b", null)], gap, wantSub, canBeSub));
 }

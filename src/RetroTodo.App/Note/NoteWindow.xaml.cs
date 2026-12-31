@@ -4,12 +4,14 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using RetroTodo.App.Sync;
 using RetroTodo.Core;
 
 namespace RetroTodo.App.Note;
@@ -21,22 +23,29 @@ public partial class NoteWindow : Window
 
     private readonly NoteViewModel _model;
     private readonly TaskStore _store;
+    private readonly SyncService _sync;
+    private readonly RowDragger _dragger;
     private nint _handle;
     private Placement _placement;
     private double _workArea = 800, _below = 800, _target = NoteHeight.Minimum;
 
-    public NoteWindow(NoteViewModel model, TaskStore store)
+    public NoteWindow(NoteViewModel model, TaskStore store, SyncService sync)
     {
         _model = model;
         _store = store;
+        _sync = sync;
         InitializeComponent();
         DataContext = model;
+        SyncButton.DataContext = SyncMenu.DataContext = SignOutMenu.DataContext = sync;
+        StateChanged += (_, _) => sync.IsNoteVisible = WindowState != WindowState.Minimized;
         if (double.TryParse(store.GetSetting("note.width"), CultureInfo.InvariantCulture, out var width))
             Width = Math.Clamp(width, MinPaper, MaxPaper) + SideMargins;
 
         Tasks.LayoutUpdated += (_, _) => FitHeight();
-        model.Added += _ => Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
-            (ActiveList.ItemContainerGenerator.ContainerFromIndex(model.Active.Count - 1) as FrameworkElement)?.BringIntoView());
+        model.Added += row => Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            (ActiveList.ItemContainerGenerator.ContainerFromItem(row) as FrameworkElement)?.BringIntoView());
+        model.ViewChanged += () => Scroller.ScrollToTop();
+        _dragger = new RowDragger(ActiveList, Scroller, DropLine, model, CommitText);
         Deactivated += (_, _) => CommitText();
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(KeepOnScreen);
         SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
@@ -85,6 +94,18 @@ public partial class NoteWindow : Window
             _model.UndoCommand.Execute(null);
             e.Handled = true;
         }
+        else if (e.Key == Key.Escape && _dragger.IsDragging)
+        {
+            _dragger.Cancel();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            CommitText();
+            _model.IsSearching = true;
+            SearchBox.Focus();
+            e.Handled = true;
+        }
         base.OnPreviewKeyDown(e);
     }
 
@@ -93,7 +114,7 @@ public partial class NoteWindow : Window
     private void FitHeight()
     {
         var content = Tasks.DesiredSize.Height;
-        var chrome = Header.DesiredSize.Height + UndoBar.DesiredSize.Height + AddLine.DesiredSize.Height + 22;
+        var chrome = Header.DesiredSize.Height + UndoBar.DesiredSize.Height + AddLine.DesiredSize.Height + 26;
         var (height, scrolls) = NoteHeight.Fit(content + chrome, _workArea, _below);
 
         BlankLines.Margin = new Thickness(14, Math.Min(content, 10_000), 10, 0);
@@ -222,6 +243,18 @@ public partial class NoteWindow : Window
     private void Title_KeyDown(object sender, KeyEventArgs e)
     {
         var box = (TextBox)sender;
+        if (e.Key == Key.Tab && box.DataContext is TaskRowViewModel row)
+        {
+            // Where a row can't go further in or out, Tab moves the focus as usual.
+            CommitText();
+            e.Handled = Keyboard.Modifiers switch
+            {
+                ModifierKeys.None => KeepFocus(() => _model.Indent(row)),
+                ModifierKeys.Shift => KeepFocus(() => _model.Outdent(row)),
+                _ => false,
+            };
+            return;
+        }
         if (e.Key == Key.Escape)
             box.GetBindingExpression(TextBox.TextProperty)?.UpdateTarget();
         else if (e.Key != Key.Enter)
@@ -233,16 +266,183 @@ public partial class NoteWindow : Window
 
     private void Row_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Delete || e.OriginalSource is TextBoxBase) return;
-        ((sender as FrameworkElement)?.DataContext as TaskRowViewModel)?.DeleteCommand.Execute(null);
-        e.Handled = true;
+        if ((sender as FrameworkElement)?.DataContext is not TaskRowViewModel row) return;
+        if (e.Key == Key.System && e.SystemKey is Key.Up or Key.Down && Keyboard.Modifiers == ModifierKeys.Alt)
+        {
+            CommitText();
+            KeepFocus(() => _model.Shift(row, e.SystemKey == Key.Up));
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Delete && e.OriginalSource is not TextBoxBase)
+        {
+            row.DeleteCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>Moving a row takes the focus away from it for a moment; this gives it back.</summary>
+    private static bool KeepFocus(Func<bool> move)
+    {
+        var focused = Keyboard.FocusedElement as FrameworkElement;
+        var caret = (focused as TextBox)?.CaretIndex ?? 0;
+        if (!move()) return false;
+        if (focused is null) return true;
+        focused.Focus();
+        if (focused is TextBox text) text.CaretIndex = caret;
+        focused.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => focused.BringIntoView());
+        return true;
+    }
+
+    private void Text_GotFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is TaskRowViewModel row) row.IsEditing = true;
+    }
+
+    private void Text_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        Commit((TextBox)sender);
+        if (((FrameworkElement)sender).DataContext is TaskRowViewModel row) row.IsEditing = false;
     }
 
     /// <summary>Saves text that is still being edited, which otherwise only happens when focus moves on.</summary>
-    private static void CommitText() =>
-        (Keyboard.FocusedElement as TextBox)?.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+    private static void CommitText() => Commit(Keyboard.FocusedElement as TextBox);
+
+    private static void Commit(TextBox? box)
+    {
+        // Unchanged text is left alone: a sync may have brought in something newer meanwhile.
+        if (box?.GetBindingExpression(TextBox.TextProperty) is { IsDirty: true } text) text.UpdateSource();
+    }
+
+    // ---- Lists and search ----
+
+    private void View_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = ViewButton, Placement = PlacementMode.Bottom };
+        void Item(string text, Action action, bool isChecked = false, bool isEnabled = true)
+        {
+            // A TextBlock, because plain text would turn "_" into a shortcut letter.
+            var item = new MenuItem { Header = new TextBlock { Text = text }, IsChecked = isChecked, IsEnabled = isEnabled };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        void Selection(string text, NoteView view) =>
+            Item(_model.Count(view) is > 0 and var count ? $"{text} ({count})" : text, () => _model.Open(view), _model.View == view);
+
+        CommitText();
+        Selection("Today", NoteView.Today);
+        Selection("Overdue", NoteView.Overdue);
+        menu.Items.Add(new Separator());
+        foreach (var list in _model.Lists)
+            Item(list.Title, () => _model.Open(NoteView.Of(list.Id)), _model.View == NoteView.Of(list.Id));
+        menu.Items.Add(new Separator());
+        var isList = _model.View.Kind == ViewKind.List;
+        Item("New list\u2026", _model.StartNewList);
+        Item("Rename this list\u2026", _model.StartRenameList, isEnabled: isList);
+        Item("Delete this list\u2026", DeleteList, isEnabled: isList && _model.View.ListId != TaskList.Default);
+        menu.IsOpen = true;
+    }
+
+    private void DeleteList()
+    {
+        var google = _sync.IsSignedIn ? " here and in Google Tasks" : "";
+        if (MessageBox.Show(this, $"Delete the list \u201C{_model.ViewTitle}\u201D and every task in it{google}?\n\nThis can\u2019t be undone.",
+                Title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+            _model.DeleteList();
+    }
+
+    private void MoveToList_Click(object sender, RoutedEventArgs e)
+    {
+        var button = (Button)sender;
+        if (button.DataContext is not TaskRowViewModel row) return;
+        var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
+        foreach (var list in _model.Lists)
+        {
+            var item = new MenuItem { Header = new TextBlock { Text = list.Title }, IsChecked = list.Id == row.Task.ListId };
+            item.Click += (_, _) => _model.MoveToList(row, list.Id);
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
+    private void NameBox_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is not true) return;
+        // Once the menu it came from has closed and handed the focus back.
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            NameBox.Focus();
+            NameBox.SelectAll();
+        });
+    }
+
+    private void NameBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Escape)) return;
+        _model.FinishNaming(e.Key == Key.Enter);
+        NewTask.Focus();
+        e.Handled = true;
+    }
+
+    private void NameBox_LostFocus(object sender, KeyboardFocusChangedEventArgs e) => _model.FinishNaming(true);
+
+    private void SearchBox_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true) Dispatcher.BeginInvoke(DispatcherPriority.Input, () => SearchBox.Focus());
+    }
+
+    private void SearchBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        _model.IsSearching = false;
+        NewTask.Focus();
+        e.Handled = true;
+    }
+
+    // ---- Google ----
+
+    private async void Sync_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sync.IsSigningIn) _sync.CancelSignIn();
+        else if (_sync.IsSignedIn) _sync.SyncNow();
+        else if (_sync.HasClient || ChooseClientFile())
+        {
+            await _sync.SignInAsync();
+            Activate();
+        }
+    }
+
+    private async void SignOut_Click(object sender, RoutedEventArgs e) => await _sync.SignOutAsync();
+
+    private bool ChooseClientFile()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Choose the Google client file you downloaded",
+            Filter = "Google client file (*.json)|*.json",
+        };
+        if (dialog.ShowDialog(this) != true) return false;
+        try
+        {
+            _sync.UseClientFile(dialog.FileName);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"That doesn't look like a Google client file for a desktop app.\n\n{ex.Message}", Title,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+    }
 
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
+}
+
+public sealed class HiddenWhenTrue : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is true ? Visibility.Collapsed : Visibility.Visible;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
 }

@@ -6,10 +6,63 @@ namespace RetroTodo.App.Note;
 
 public sealed partial class TaskRowViewModel(TaskItem task, NoteViewModel note) : ObservableObject
 {
-    public TaskItem Task { get; } = task;
+    private bool _isEditing;
+
+    public TaskItem Task { get; private set; } = task;
+
+    /// <summary>Set while the person is typing in this row, so a sync does not replace the text under them.</summary>
+    public bool IsEditing
+    {
+        get => _isEditing;
+        set
+        {
+            _isEditing = value;
+            if (!value) RefreshText();
+        }
+    }
+
+    /// <summary>Takes over the saved version of this task after a sync.</summary>
+    public void Apply(TaskItem saved)
+    {
+        Task = saved;
+        if (!IsEditing) RefreshText();
+        OnPropertyChanged(nameof(IsDone));
+        RefreshDue();
+    }
+
+    private void RefreshText()
+    {
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(Notes));
+        OnPropertyChanged(nameof(HasNotes));
+    }
 
     [ObservableProperty]
     public partial bool IsExpanded { get; set; }
+
+    /// <summary>Shown indented below its parent.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NestText))]
+    public partial bool IsSubtask { get; set; }
+
+    /// <summary>It can become a subtask, or stop being one.</summary>
+    [ObservableProperty]
+    public partial bool CanNest { get; set; }
+
+    /// <summary>In the Done section. Follows <see cref="IsDone"/> once the pen has struck it out.</summary>
+    public bool IsPutAway { get; set; } = task.IsCompleted;
+
+    /// <summary>Which list it is in, when the view mixes several.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Caption), nameof(HasCaption))]
+    public partial string ListName { get; set; } = "";
+
+    /// <summary>The small line below the title.</summary>
+    public string Caption => string.Join(" \u00B7 ", new[] { DueText, ListName }.Where(t => t.Length > 0));
+
+    public bool HasCaption => Caption.Length > 0;
+
+    public string NestText => IsSubtask ? "Make it a main task" : "Make it a subtask";
 
     public string Title
     {
@@ -50,6 +103,7 @@ public sealed partial class TaskRowViewModel(TaskItem task, NoteViewModel note) 
             Task.Due = due;
             note.Save(Task);
             RefreshDue();
+            note.Show(); // it may enter or leave the Today view
         }
     }
 
@@ -82,6 +136,8 @@ public sealed partial class TaskRowViewModel(TaskItem task, NoteViewModel note) 
         OnPropertyChanged(nameof(Due));
         OnPropertyChanged(nameof(HasDue));
         OnPropertyChanged(nameof(DueText));
+        OnPropertyChanged(nameof(Caption));
+        OnPropertyChanged(nameof(HasCaption));
         OnPropertyChanged(nameof(IsUrgent));
     }
 
@@ -96,4 +152,10 @@ public sealed partial class TaskRowViewModel(TaskItem task, NoteViewModel note) 
 
     [RelayCommand]
     private void Delete() => note.Delete(this);
+
+    [RelayCommand]
+    private void ToggleNesting()
+    {
+        if (!note.Outdent(this)) note.Indent(this);
+    }
 }

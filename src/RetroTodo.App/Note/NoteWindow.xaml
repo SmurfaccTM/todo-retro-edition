@@ -11,11 +11,12 @@
         FontFamily="{DynamicResource HandFont}" FontSize="14" Foreground="{DynamicResource InkBrush}">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="Shown"/>
+        <note:HiddenWhenTrue x:Key="Hidden"/>
 
         <DataTemplate x:Key="TaskRow" DataType="{x:Type note:TaskRowViewModel}">
             <Border x:Name="Row" BorderBrush="{DynamicResource RuleBrush}" BorderThickness="0,0,0,1" MinHeight="34"
                     Background="Transparent" PreviewKeyDown="Row_PreviewKeyDown">
-                <StackPanel>
+                <StackPanel x:Name="Indent">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
@@ -28,17 +29,17 @@
                             <Grid>
                                 <TextBox x:Name="TitleBox" Style="{StaticResource PaperTextBox}" MinHeight="32" Padding="2,0" MaxLength="1024"
                                          Text="{Binding Title, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Task"
-                                         KeyDown="Title_KeyDown"/>
+                                         KeyDown="Title_KeyDown" GotKeyboardFocus="Text_GotFocus" LostKeyboardFocus="Text_LostFocus"/>
                                 <note:PenStrike Target="{Binding ElementName=TitleBox}" IsStruck="{Binding IsDone, Mode=OneWay}"
                                                 Ink="{DynamicResource RedPenBrush}"/>
                             </Grid>
-                            <TextBlock x:Name="DueLine" Text="{Binding DueText}" FontSize="11.5" Margin="4,-5,0,3"
+                            <TextBlock x:Name="DueLine" Text="{Binding Caption}" FontSize="11.5" Margin="4,-5,0,3" TextTrimming="CharacterEllipsis"
                                        Foreground="{DynamicResource FadedInkBrush}"
-                                       Visibility="{Binding HasDue, Converter={StaticResource Shown}}"/>
+                                       Visibility="{Binding HasCaption, Converter={StaticResource Shown}}"/>
                         </StackPanel>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,5,0,0">
                             <ToggleButton x:Name="More" Style="{StaticResource PenButton}" Content="&#x2026;" Opacity="0"
-                                          IsChecked="{Binding IsExpanded}" ToolTip="Notes and due date"
+                                          IsChecked="{Binding IsExpanded}" ToolTip="Notes, due date and list"
                                           AutomationProperties.Name="{Binding Title, StringFormat='Details: {0}'}"/>
                             <Button x:Name="Bin" Style="{StaticResource PenButton}" Content="&#x2715;" FontFamily="Segoe UI Symbol" Opacity="0"
                                     Command="{Binding DeleteCommand}" ToolTip="Delete"
@@ -50,6 +51,7 @@
                         <TextBox Style="{StaticResource PaperTextBox}" Background="{DynamicResource FieldBrush}" FontSize="12.5"
                                  Padding="4,2" MinHeight="44" MaxHeight="140" MaxLength="8192" AcceptsReturn="True"
                                  VerticalScrollBarVisibility="Auto" Text="{Binding Notes, UpdateSourceTrigger=LostFocus}"
+                                 GotKeyboardFocus="Text_GotFocus" LostKeyboardFocus="Text_LostFocus"
                                  AutomationProperties.Name="Notes"/>
                         <TextBlock Text="Due" FontSize="11.5" Margin="0,4,0,0" Foreground="{DynamicResource FadedInkBrush}"/>
                         <WrapPanel Margin="-4,0">
@@ -62,10 +64,19 @@
                                     ToolTip="Clear due date" AutomationProperties.Name="Clear due date"
                                     Visibility="{Binding HasDue, Converter={StaticResource Shown}}"/>
                         </WrapPanel>
+                        <WrapPanel Margin="-4,2,-4,0">
+                            <Button Style="{StaticResource PenButton}" Content="Move to list&#x2026;" FontSize="12" Click="MoveToList_Click"/>
+                            <Button x:Name="Nest" Style="{StaticResource PenButton}" Content="{Binding NestText}" FontSize="12"
+                                    Command="{Binding ToggleNestingCommand}" ToolTip="Tab and Shift+Tab, or drag it sideways"
+                                    Visibility="{Binding CanNest, Converter={StaticResource Shown}}"/>
+                        </WrapPanel>
                     </StackPanel>
                 </StackPanel>
             </Border>
             <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsSubtask}" Value="True">
+                    <Setter TargetName="Indent" Property="Margin" Value="22,0,0,0"/>
+                </DataTrigger>
                 <DataTrigger Binding="{Binding HasNotes}" Value="True">
                     <Setter TargetName="More" Property="Opacity" Value="0.75"/>
                 </DataTrigger>
@@ -102,7 +113,7 @@
                 <RowDefinition/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
-                <RowDefinition Height="22"/>
+                <RowDefinition Height="26"/>
             </Grid.RowDefinitions>
             <Grid.ContextMenu>
                 <ContextMenu>
@@ -110,19 +121,74 @@
                     <MenuItem x:Name="PlaceTop" Header="Always on top" Tag="Top" Click="Placement_Click"/>
                     <MenuItem x:Name="PlaceDesktop" Header="On desktop (behind other windows)" Tag="Desktop" Click="Placement_Click"/>
                     <Separator/>
+                    <MenuItem x:Name="SyncMenu" Click="Sync_Click">
+                        <MenuItem.Style>
+                            <Style TargetType="MenuItem">
+                                <Setter Property="Header" Value="Sign in with Google"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSignedIn}" Value="True">
+                                        <Setter Property="Header" Value="Sync now"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsSigningIn}" Value="True">
+                                        <Setter Property="Header" Value="Cancel sign-in"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </MenuItem.Style>
+                    </MenuItem>
+                    <MenuItem x:Name="SignOutMenu" Header="Sign out of Google" Click="SignOut_Click"
+                              Visibility="{Binding IsSignedIn, Converter={StaticResource Shown}}"/>
+                    <Separator/>
                     <MenuItem Header="Quit" Click="Close_Click"/>
                 </ContextMenu>
             </Grid.ContextMenu>
 
-            <Border x:Name="Header" BorderBrush="{DynamicResource RedPenBrush}" BorderThickness="0,0,0,1" Margin="14,10,10,0" Padding="0,0,0,2">
+            <StackPanel x:Name="Header">
+            <Border BorderBrush="{DynamicResource RedPenBrush}" BorderThickness="0,0,0,1" Margin="14,10,10,0" Padding="0,0,0,2">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Style="{StaticResource PenButton}" FontFamily="Segoe UI Symbol" Content="&#x2715;"
                             Click="Close_Click" ToolTip="Close" AutomationProperties.Name="Close"/>
                     <Button DockPanel.Dock="Right" Style="{StaticResource PenButton}" FontFamily="Segoe UI Symbol" Content="&#x2013;"
                             Click="Minimize_Click" ToolTip="Minimise" AutomationProperties.Name="Minimise"/>
-                    <TextBlock Text="My Tasks" FontSize="18" FontWeight="Bold" VerticalAlignment="Center"/>
+                    <ToggleButton DockPanel.Dock="Right" Style="{StaticResource PenButton}" FontFamily="Segoe UI Symbol" Content="&#x1F50D;"
+                                  IsChecked="{Binding IsSearching}" ToolTip="Search (Ctrl+F)" AutomationProperties.Name="Search"/>
+                    <Grid>
+                        <Button x:Name="ViewButton" Style="{StaticResource PenButton}" Foreground="{DynamicResource InkBrush}" FontSize="18"
+                                FontWeight="Bold" Padding="2,0,4,0" Margin="-2,0,0,0" HorizontalAlignment="Left" Click="View_Click"
+                                ToolTip="Choose a list" Visibility="{Binding IsNaming, Converter={StaticResource Hidden}}"
+                                AutomationProperties.Name="{Binding ViewTitle, StringFormat='List: {0}'}">
+                            <DockPanel>
+                                <Path DockPanel.Dock="Right" Data="M0,0 L4.5,5 L9,0.4" Stroke="{DynamicResource InkBrush}" StrokeThickness="1.6"
+                                      Margin="6,4,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding ViewTitle}" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                        </Button>
+                        <TextBox x:Name="NameBox" Style="{StaticResource PaperTextBox}" FontSize="18" FontWeight="Bold" TextWrapping="NoWrap"
+                                 MaxLength="1024" Padding="2,0" Text="{Binding NameText, UpdateSourceTrigger=PropertyChanged}"
+                                 Visibility="{Binding IsNaming, Converter={StaticResource Shown}}" AutomationProperties.Name="Name of the list"
+                                 IsVisibleChanged="NameBox_IsVisibleChanged" KeyDown="NameBox_KeyDown" LostKeyboardFocus="NameBox_LostFocus"/>
+                    </Grid>
                 </DockPanel>
             </Border>
+            <Grid Margin="14,4,10,0" Visibility="{Binding IsSearching, Converter={StaticResource Shown}}">
+                <TextBox x:Name="SearchBox" Style="{StaticResource PaperTextBox}" Background="{DynamicResource FieldBrush}" TextWrapping="NoWrap"
+                         MinHeight="28" Padding="4,0" MaxLength="200" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Search all lists" IsVisibleChanged="SearchBox_IsVisibleChanged" KeyDown="SearchBox_KeyDown"/>
+                <TextBlock Text="search all lists&#x2026;" Margin="6,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                           Foreground="{DynamicResource FadedInkBrush}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SearchText}" Value="">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+            </StackPanel>
 
             <Rectangle x:Name="BlankLines" Grid.Row="1" Margin="14,0,10,0" IsHitTestVisible="False">
                 <Rectangle.Fill>
@@ -152,6 +218,11 @@
                 </StackPanel>
             </ScrollViewer>
 
+            <TextBlock Grid.Row="1" Margin="18,6,10,0" VerticalAlignment="Top" IsHitTestVisible="False" Text="{Binding EmptyText}"
+                       Foreground="{DynamicResource FadedInkBrush}"/>
+            <Rectangle x:Name="DropLine" Grid.Row="1" Height="3" RadiusX="1.5" RadiusY="1.5" VerticalAlignment="Top" IsHitTestVisible="False"
+                       Fill="{DynamicResource RedPenBrush}" Visibility="Collapsed"/>
+
             <DockPanel x:Name="UndoBar" Grid.Row="2" Margin="14,4,10,0" Visibility="{Binding CanUndo, Converter={StaticResource Shown}}">
                 <Button DockPanel.Dock="Right" Style="{StaticResource PenButton}" Content="Undo" FontWeight="Bold"
                         Foreground="{DynamicResource RedPenBrush}" Command="{Binding UndoCommand}"/>
@@ -159,7 +230,7 @@
                            Foreground="{DynamicResource FadedInkBrush}"/>
             </DockPanel>
 
-            <Grid x:Name="AddLine" Grid.Row="3" Margin="14,4,10,0">
+            <Grid x:Name="AddLine" Grid.Row="3" Margin="14,4,10,0" Visibility="{Binding CanAdd, Converter={StaticResource Shown}}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="28"/>
                     <ColumnDefinition/>
@@ -186,6 +257,24 @@
                     </TextBlock.Style>
                 </TextBlock>
             </Grid>
+
+            <Button x:Name="SyncButton" Grid.Row="4" Style="{StaticResource PenButton}" Content="{Binding Status}" Click="Sync_Click"
+                    FontSize="11" MinHeight="20" Margin="12,0,30,2" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    AutomationProperties.LiveSetting="Polite">
+                <Button.ToolTip>
+                    <ToolTip Content="{Binding Detail}">
+                        <ToolTip.Style>
+                            <Style TargetType="ToolTip">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Detail}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ToolTip.Style>
+                    </ToolTip>
+                </Button.ToolTip>
+            </Button>
         </Grid>
 
         <!-- Sticky tape -->

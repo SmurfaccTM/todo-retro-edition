@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using RetroTodo.App.Note;
+using RetroTodo.App.Sync;
 using RetroTodo.Core;
 
 namespace RetroTodo.App;
@@ -12,6 +13,7 @@ public partial class App : Application
     private EventWaitHandle? _showRequest;
     private RegisteredWaitHandle? _showWait;
     private TaskStore? _store;
+    private SyncService? _sync;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -38,7 +40,7 @@ public partial class App : Application
         try
         {
             _store = new TaskStore(Path.Combine(folder, "tasks.db"));
-            _store.PurgeDeleted();
+            _store.FinishAllDeletes();
         }
         catch (Exception ex)
         {
@@ -55,17 +57,34 @@ public partial class App : Application
                 Title, MessageBoxButton.OK, MessageBoxImage.Warning);
         };
 
-        var note = new NoteWindow(new NoteViewModel(_store), _store);
+        var model = new NoteViewModel(_store);
+        _sync = new SyncService(new GoogleAccount(folder), _store, model);
+        var note = new NoteWindow(model, _store, _sync);
         MainWindow = note;
         _showWait = ThreadPool.RegisterWaitForSingleObject(_showRequest,
             (_, _) => Dispatcher.BeginInvoke(note.BringForward), null, Timeout.Infinite, false);
         note.Show();
+        _ = StartSyncAsync(_sync);
+    }
+
+    private async Task StartSyncAsync(SyncService sync)
+    {
+        try
+        {
+            await sync.StartAsync();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Google sync could not start. Your tasks still work on this PC.\n\n{ex.Message}", Title,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         _showWait?.Unregister(null);
         _showRequest?.Dispose();
+        _sync?.Dispose();
         _store?.Dispose();
         _instance?.Dispose();
         base.OnExit(e);
