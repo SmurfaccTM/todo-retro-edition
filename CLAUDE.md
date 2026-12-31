@@ -20,8 +20,8 @@ powershell -ExecutionPolicy Bypass -File scripts/uninstall.ps1   # keeps the tas
 
 ## Layout
 
-- `src/RetroTodo.Core`: no UI. `TaskStore` (SQLite), `SyncEngine`, `GoogleTasksApi`, `TaskOrder`, `QuickText`.
-- `src/RetroTodo.App`: `Note/`, `QuickAdd/`, `Tray/`, `Reminders/`, `Sync/`, `Themes/`, `Package/AppxManifest.xml`.
+- `src/RetroTodo.Core`: no UI. `TaskStore` (SQLite), `SyncEngine`, `GoogleTasksApi`, `TaskOrder`, `QuickText`, `BoardCard`.
+- `src/RetroTodo.App`: `Note/`, `QuickAdd/`, `Tray/`, `Reminders/`, `BoardWidget/`, `Sync/`, `Themes/`, `Package/AppxManifest.xml`.
 - `tests/RetroTodo.Core.Tests`: `FakeGoogle` is a strict in-memory Google Tasks.
 - `docs/`: the public website with the privacy policy and terms.
 
@@ -46,6 +46,13 @@ powershell -ExecutionPolicy Bypass -File scripts/uninstall.ps1   # keeps the tas
 **App**
 - Windows features (scheduled notifications, startup, widgets) need the package. Check `AppIdentity.IsInstalled`.
 - The package turns off AppData virtualization, so installed and uninstalled copies share the same tasks.
+- The Widgets Board card is an Adaptive Card drawn by `BoardCard`. Text people typed goes in the data part, never in the
+  template, because the board runs `${...}`. The class ID in `BoardProvider.cs` and `AppxManifest.xml` must match.
+- If the board provider fails to start, Windows hangs waiting for it; `App.StartBoard` only writes a trace message.
+- The board drops every card element that does not fit, and its text boxes grow without limit. So the card shows at most as many
+  lines as fit and has no multi-line boxes. Its real renderer is `AdaptiveCards.Rendering.WinUI3`, not the JavaScript one.
+- The running `WidgetService` does not notice a newly registered package, so the card is missing from the "Add widgets" window
+  until it restarts. `install.ps1` does that.
 - Do not use Ctrl+Alt shortcuts: that is AltGr, which types characters on many European keyboards.
 - The window is fixed and transparent; only the paper inside (`NoteRoot`) changes height. The position is saved in pixels.
 - Dates and labels are always in English (`InvariantCulture`), whatever the Windows language.
@@ -57,7 +64,7 @@ powershell -ExecutionPolicy Bypass -File scripts/uninstall.ps1   # keeps the tas
 
 ## Status
 
-Done: 1 offline note, 2 Google sync, 3 lists, subtasks, dragging, search, 4 tray, quick add, reminders, package.
-Next: 5 Widgets Board card; 6 sounds, streak stamp, paper colours, settings, keyboard and high-contrast checks, README.
+Done: 1 offline note, 2 Google sync, 3 lists, subtasks, dragging, search, 4 tray, quick add, reminders, package,
+5 Widgets Board card (works on the real board; notes page added after that). Next: 6 sounds, streak stamp, paper colours, settings, keyboard and high-contrast checks, README.
 
 Not tested yet: 150% scaling, two monitors, a repeating Google task, moving a family between lists on the real Google.

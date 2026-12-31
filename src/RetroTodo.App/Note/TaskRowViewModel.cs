@@ -35,9 +35,12 @@ public sealed partial class TaskRowViewModel(TaskItem task, NoteViewModel note) 
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(Notes));
         OnPropertyChanged(nameof(HasNotes));
+        OnPropertyChanged(nameof(NotesPreview));
+        OnPropertyChanged(nameof(HasSummary));
     }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NotesPreview), nameof(HasSummary))]
     public partial bool IsExpanded { get; set; }
 
     /// <summary>Shown indented below its parent.</summary>
@@ -54,13 +57,17 @@ public sealed partial class TaskRowViewModel(TaskItem task, NoteViewModel note) 
 
     /// <summary>Which list it is in, when the view mixes several.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Caption), nameof(HasCaption))]
+    [NotifyPropertyChangedFor(nameof(Caption), nameof(NotesPreview), nameof(HasSummary))]
     public partial string ListName { get; set; } = "";
 
-    /// <summary>The small line below the title.</summary>
+    /// <summary>The first part of the small line below the title.</summary>
     public string Caption => string.Join(" \u00B7 ", new[] { DueText, RemindText, ListName }.Where(t => t.Length > 0));
 
-    public bool HasCaption => Caption.Length > 0;
+    /// <summary>The start of the notes, after the date. The open details show all of them.</summary>
+    public string NotesPreview => IsExpanded || !HasNotes ? ""
+        : (Caption.Length > 0 ? " \u00B7 " : "") + string.Join(' ', Task.Notes.Split((char[]?)null, 30, StringSplitOptions.RemoveEmptyEntries));
+
+    public bool HasSummary => Caption.Length > 0 || NotesPreview.Length > 0;
 
     public string NestText => IsSubtask ? "Make it a main task" : "Make it a subtask";
 
@@ -90,6 +97,8 @@ public sealed partial class TaskRowViewModel(TaskItem task, NoteViewModel note) 
             note.Save(Task);
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasNotes));
+            OnPropertyChanged(nameof(NotesPreview));
+            OnPropertyChanged(nameof(HasSummary));
         }
     }
 
@@ -193,7 +202,8 @@ public sealed partial class TaskRowViewModel(TaskItem task, NoteViewModel note) 
         OnPropertyChanged(nameof(HasDue));
         OnPropertyChanged(nameof(DueText));
         OnPropertyChanged(nameof(Caption));
-        OnPropertyChanged(nameof(HasCaption));
+        OnPropertyChanged(nameof(NotesPreview));
+        OnPropertyChanged(nameof(HasSummary));
         OnPropertyChanged(nameof(HasRemind));
         OnPropertyChanged(nameof(RemindDate));
         OnPropertyChanged(nameof(RemindTime));

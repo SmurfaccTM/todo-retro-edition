@@ -155,7 +155,7 @@ public sealed partial class NoteViewModel : ObservableObject
         var active = visible.Where(r => !r.IsPutAway);
         var ordered = CanReorder
             ? TaskOrder.Arrange(active.Select(r => r.Task)).Select(t => _rows[t.Id]).ToList()
-            : active.OrderBy(r => r.Task.Due ?? DateOnly.MaxValue).ThenBy(r => ListIndex(r.Task.ListId)).ThenBy(r => r.Task.SortOrder).ToList();
+            : ByDate(active);
         foreach (var row in ordered)
             row.IsSubtask = CanReorder && row.Task.ParentId is { } parent && ordered.Any(r => r.Task.Id == parent);
         foreach (var row in ordered)
@@ -174,6 +174,9 @@ public sealed partial class NoteViewModel : ObservableObject
         OnPropertyChanged(nameof(EmptyText));
         Refreshed?.Invoke();
     }
+
+    private List<TaskRowViewModel> ByDate(IEnumerable<TaskRowViewModel> rows) => rows.OrderBy(r => r.Task.Due ?? DateOnly.MaxValue)
+        .ThenBy(r => ListIndex(r.Task.ListId)).ThenBy(r => r.Task.SortOrder).ToList();
 
     private bool InView(TaskRowViewModel row) => View.Kind switch
     {
@@ -317,7 +320,7 @@ public sealed partial class NoteViewModel : ObservableObject
 
     public void QuickAdd(QuickText text)
     {
-        var task = _store.Add(text.Title, View.ListId, text.Due);
+        var task = _store.Add(text.Title, View.ListId, text.Due ?? (View.Kind == ViewKind.Today ? Today : null));
         if (text.RemindAt is { } at) _store.SetReminder(task.Id, new DateTimeOffset(at));
         Reload();
         Changed?.Invoke();
@@ -331,6 +334,27 @@ public sealed partial class NoteViewModel : ObservableObject
         row.Task.RemindAt = at;
         row.RefreshDue();
         Show();
+    }
+
+    /// <summary>What the card on the Widgets Board shows: the same list or view as the note, also while searching here.</summary>
+    public CardContent ForCard()
+    {
+        var active = _rows.Values.Where(r => InView(r) && !r.IsPutAway);
+        var ordered = View.Kind == ViewKind.List
+            ? TaskOrder.Arrange(active.Select(r => r.Task)).Select(t => _rows[t.Id]).ToList()
+            : ByDate(active);
+        var ids = ordered.Select(r => r.Task.Id).ToHashSet();
+        return new CardContent(ViewTitle, ordered.Select(r => new CardTask(
+            r.Task.Id, r.Title, r.Caption, r.IsUrgent, r.IsDone,
+            View.Kind == ViewKind.List && r.Task.ParentId is { } parent && ids.Contains(parent), r.Task.Notes)).ToList(), View.Kind != ViewKind.Overdue);
+    }
+
+    /// <summary>Adds a line to a task's notes.</summary>
+    public void AddNote(string taskId, string line)
+    {
+        if (!_rows.TryGetValue(taskId, out var row)) return;
+        var notes = row.Task.Notes.TrimEnd();
+        row.Notes = notes.Length == 0 ? line.Trim() : notes + "\n" + line.Trim();
     }
 
     public void Complete(string taskId)

@@ -33,9 +33,11 @@
                                 <note:PenStrike Target="{Binding ElementName=TitleBox}" IsStruck="{Binding IsDone, Mode=OneWay}"
                                                 Ink="{DynamicResource RedPenBrush}"/>
                             </Grid>
-                            <TextBlock x:Name="DueLine" Text="{Binding Caption}" FontSize="11.5" Margin="4,-5,0,3" TextTrimming="CharacterEllipsis"
+                            <TextBlock x:Name="DueLine" FontSize="11.5" Margin="4,-5,0,3" TextTrimming="CharacterEllipsis"
                                        Foreground="{DynamicResource FadedInkBrush}"
-                                       Visibility="{Binding HasCaption, Converter={StaticResource Shown}}"/>
+                                       Visibility="{Binding HasSummary, Converter={StaticResource Shown}}"><Run
+                                       Text="{Binding Caption, Mode=OneWay}"/><Run Text="{Binding NotesPreview, Mode=OneWay}"
+                                       Foreground="{DynamicResource FadedInkBrush}"/></TextBlock>
                         </StackPanel>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,5,0,0">
                             <ToggleButton x:Name="More" Style="{StaticResource PenButton}" Content="&#x2026;" Opacity="0"

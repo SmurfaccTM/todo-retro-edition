@@ -2,10 +2,12 @@
 <!-- Gives the app an identity in Windows, which reminders, starting with Windows and the Widgets Board need. -->
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+         xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
          xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
          xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-         IgnorableNamespaces="uap desktop desktop6 rescap">
+         IgnorableNamespaces="uap uap3 com desktop desktop6 rescap">
   <Identity Name="RetroTodo.StickyNote" Publisher="CN=RetroTodo" Version="1.0.0.0" ProcessorArchitecture="x64"/>
   <Properties>
     <DisplayName>To Do - Retro Edition</DisplayName>
@@ -19,6 +21,9 @@
   </Resources>
   <Dependencies>
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0"/>
+    <!-- Windows App SDK, for the Widgets Board. Most PCs already have it. -->
+    <PackageDependency Name="Microsoft.WindowsAppRuntime.2" MinVersion="2.7.0.0"
+                       Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"/>
   </Dependencies>
   <Capabilities>
     <rescap:Capability Name="runFullTrust"/>
@@ -36,6 +41,46 @@
         <desktop:Extension Category="windows.startupTask" Executable="RetroTodo.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop:StartupTask TaskId="RetroTodoStartup" Enabled="false" DisplayName="To Do - Retro Edition"/>
         </desktop:Extension>
+        <!-- The card on the Widgets Board (Win+W). The class ID is also in BoardProvider.cs. -->
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="RetroTodo.exe" Arguments="-Board" DisplayName="To Do - Retro Edition card">
+              <com:Class Id="B1A5D7C4-6E0B-4B7E-9E59-2F1C0D3A7E61" DisplayName="To Do - Retro Edition card"/>
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+        <uap3:Extension Category="windows.appExtension">
+          <uap3:AppExtension Name="com.microsoft.windows.widgets" DisplayName="To Do - Retro Edition" Id="RetroTodoWidgets" PublicFolder="Assets">
+            <uap3:Properties>
+              <WidgetProvider>
+                <ProviderIcons>
+                  <Icon Path="Assets\StoreLogo.png"/>
+                </ProviderIcons>
+                <Activation>
+                  <CreateInstance ClassId="B1A5D7C4-6E0B-4B7E-9E59-2F1C0D3A7E61"/>
+                </Activation>
+                <Definitions>
+                  <Definition Id="RetroTodoNote" DisplayName="To Do - Retro Edition" AllowMultiple="false"
+                              Description="The tasks on your sticky note. Tick them off or add one.">
+                    <Capabilities>
+                      <Capability><Size Name="small"/></Capability>
+                      <Capability><Size Name="medium"/></Capability>
+                      <Capability><Size Name="large"/></Capability>
+                    </Capabilities>
+                    <ThemeResources>
+                      <Icons>
+                        <Icon Path="Assets\StoreLogo.png"/>
+                      </Icons>
+                      <Screenshots>
+                        <Screenshot Path="Assets\CardPreview.png" DisplayAltText="A yellow sticky note with a list of tasks"/>
+                      </Screenshots>
+                    </ThemeResources>
+                  </Definition>
+                </Definitions>
+              </WidgetProvider>
+            </uap3:Properties>
+          </uap3:AppExtension>
+        </uap3:Extension>
       </Extensions>
     </Application>
   </Applications>

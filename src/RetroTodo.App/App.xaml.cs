@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using RetroTodo.App.BoardWidget;
 using RetroTodo.App.Note;
 using RetroTodo.App.QuickAdd;
 using RetroTodo.App.Reminders;
@@ -12,7 +13,8 @@ namespace RetroTodo.App;
 public partial class App : Application
 {
     public const string Title = "To Do - Retro Edition";
-    private const string HiddenKey = "note.hidden", ShowCommand = "show", QuitCommand = "quit";
+    private const string HiddenKey = "note.hidden", ShowCommand = "show", QuitCommand = "quit", StartupCommand = "startup";
+    private const string BoardCommand = "-Board"; // Windows starts the app with this for the Widgets Board; see AppxManifest.xml
     private SingleInstance? _instance;
     private TaskStore? _store;
     private NoteViewModel? _model;
@@ -22,6 +24,7 @@ public partial class App : Application
     private QuickAddKey? _key;
     private TrayIcon? _tray;
     private ReminderService? _reminders;
+    private BoardService? _board;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -33,11 +36,11 @@ public partial class App : Application
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppIdentity.DataFolderName)
             : custom);
 
-        var command = e.Args.FirstOrDefault() ?? ShowCommand;
+        var command = AppIdentity.StartedByWindows ? StartupCommand : e.Args.FirstOrDefault() ?? ShowCommand;
         _instance = new SingleInstance(folder);
         if (!_instance.IsFirst)
         {
-            if (!AppIdentity.StartedByWindows) _instance.HandOver(command);
+            _instance.HandOver(command);
             Shutdown();
             return;
         }
@@ -77,9 +80,8 @@ public partial class App : Application
         _reminders = new ReminderService(_model, _store, ShowReminderBalloon);
         _instance.Listen(Run);
 
-        // Started by Windows: as it was left. Otherwise somebody asked for something.
-        if (!AppIdentity.StartedByWindows) Run(command);
-        else if (_store.GetSetting(HiddenKey) != "yes") _note.Show();
+        if (AppIdentity.IsInstalled) StartBoard();
+        Run(command);
         _sync.IsNoteVisible = _note.IsVisible;
         _ = StartSyncAsync(_sync);
     }
@@ -90,6 +92,12 @@ public partial class App : Application
         if (command == QuitCommand)
         {
             Quit();
+            return;
+        }
+        if (command == BoardCommand) return; // only the card is wanted
+        if (command == StartupCommand)
+        {
+            if (_store!.GetSetting(HiddenKey) != "yes") _note!.Show(); // as it was left
             return;
         }
         if (ReminderLink.Parse(command) is not var (action, taskId))
@@ -104,6 +112,25 @@ public partial class App : Application
             case "snooze60": _model!.SetReminder(taskId, DateTimeOffset.Now.AddMinutes(60)); break;
             default: _note!.BringForward(taskId); break;
         }
+    }
+
+    private void StartBoard()
+    {
+        try
+        {
+            _board = new BoardService(_model!, OpenDetails, OpenQuickAdd);
+        }
+        catch (Exception e)
+        {
+            // Without the Widgets Board everything else still works.
+            System.Diagnostics.Trace.TraceWarning("Widgets Board: " + e.Message);
+        }
+    }
+
+    private void OpenDetails(string taskId)
+    {
+        if (_model!.Find(taskId) is { } row) row.IsExpanded = true;
+        _note!.BringForward(taskId);
     }
 
     private void OpenQuickAdd() => (_quickAdd ??= new QuickAddWindow(_model!)).Open();
@@ -128,6 +155,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _board?.Dispose();
         _reminders?.Dispose();
         _tray?.Dispose();
         _key?.Dispose();

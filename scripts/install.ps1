@@ -8,6 +8,10 @@ $name = 'RetroTodo.StickyNote'
 $mode = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -ErrorAction SilentlyContinue
 if ($mode.AllowDevelopmentWithoutDevLicense -ne 1) { throw 'Turn on Developer Mode in Windows Settings first, then run this again.' }
 
+# For the card on the Widgets Board. Most PCs already have it, because other apps bring it along.
+$runtime = Get-AppxPackage 'Microsoft.WindowsAppRuntime.2' | Where-Object { [version]$_.Version -ge [version]'2.7.0.0' }
+if (-not $runtime) { throw 'Install the Windows App Runtime 2.7 or newer first: https://learn.microsoft.com/windows/apps/windows-app-sdk/downloads' }
+
 $build = Join-Path ([IO.Path]::GetTempPath()) ('RetroTodo-' + [guid]::NewGuid().ToString('N'))
 try {
     dotnet publish $project -c Release -r win-x64 --self-contained false -o $build -v quiet --nologo
@@ -27,6 +31,10 @@ finally {
 }
 
 Add-AppxPackage -Register (Join-Path $target 'AppxManifest.xml') -ForceUpdateFromAnyVersion
+
+# The Widgets Board does not notice an unsigned app until it restarts. Windows starts it again by itself.
+Stop-Process -Name WidgetBoard, WidgetService, Widgets -Force -ErrorAction SilentlyContinue
 $family = (Get-AppxPackage $name).PackageFamilyName
 Start-Process "shell:AppsFolder\$family!App"
 Write-Host 'Installed. The note is on your screen, and in the Start menu as "To Do - Retro Edition".'
+Write-Host 'For the card: press Win+W, choose "+" and pin "To Do - Retro Edition".'
