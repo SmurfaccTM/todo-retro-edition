@@ -1,0 +1,13 @@
+<Window x:Class="RetroTodo.App.QuickAdd.KeyWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Quick add shortcut" SizeToContent="WidthAndHeight" ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
+        Topmost="True" Background="{DynamicResource PaperBrush}" Foreground="{DynamicResource InkBrush}"
+        FontFamily="{DynamicResource HandFont}" FontSize="14">
+    <StackPanel Margin="20" Width="300">
+        <TextBlock Text="Press the keys you want" TextWrapping="Wrap"/>
+        <TextBlock x:Name="Keys" FontSize="22" FontWeight="Bold" Margin="0,8" HorizontalAlignment="Center"/>
+        <TextBlock x:Name="Message" FontSize="12" TextWrapping="Wrap" MinHeight="40" Foreground="{DynamicResource FadedInkBrush}"/>
+        <Button Style="{StaticResource PenButton}" Content="Close" HorizontalAlignment="Right" Click="Close_Click" Focusable="False"/>
+    </StackPanel>
+</Window>

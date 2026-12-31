@@ -112,6 +112,9 @@ public sealed partial class NoteViewModel : ObservableObject
     /// <summary>The person switched to another view.</summary>
     public event Action? ViewChanged;
 
+    /// <summary>The rows were worked out again.</summary>
+    public event Action? Refreshed;
+
     public void Save(TaskItem task)
     {
         _store.Update(task);
@@ -169,6 +172,7 @@ public sealed partial class NoteViewModel : ObservableObject
         OnPropertyChanged(nameof(HasDone));
         OnPropertyChanged(nameof(DoneHeader));
         OnPropertyChanged(nameof(EmptyText));
+        Refreshed?.Invoke();
     }
 
     private bool InView(TaskRowViewModel row) => View.Kind switch
@@ -208,7 +212,7 @@ public sealed partial class NoteViewModel : ObservableObject
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
 
-    private string ListTitle(string id) => Lists.FirstOrDefault(l => l.Id == id)?.Title ?? "";
+    public string ListTitle(string id) => Lists.FirstOrDefault(l => l.Id == id)?.Title ?? "";
 
     private int ListIndex(string id) => Lists.TakeWhile(l => l.Id != id).Count();
 
@@ -306,6 +310,40 @@ public sealed partial class NoteViewModel : ObservableObject
         Show();
         Added?.Invoke(row);
         Changed?.Invoke();
+    }
+
+    /// <summary>Where quick add writes: the list in view, or the main one.</summary>
+    public TaskList QuickAddList => Lists.First(l => l.Id == View.ListId);
+
+    public void QuickAdd(QuickText text)
+    {
+        var task = _store.Add(text.Title, View.ListId, text.Due);
+        if (text.RemindAt is { } at) _store.SetReminder(task.Id, new DateTimeOffset(at));
+        Reload();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Reminders stay on this PC, so Google does not have to hear about this.</summary>
+    public void SetReminder(string taskId, DateTimeOffset? at)
+    {
+        if (!_rows.TryGetValue(taskId, out var row)) return;
+        _store.SetReminder(taskId, at);
+        row.Task.RemindAt = at;
+        row.RefreshDue();
+        Show();
+    }
+
+    public void Complete(string taskId)
+    {
+        if (_rows.TryGetValue(taskId, out var row)) row.IsDone = true;
+    }
+
+    /// <summary>Makes sure a task is in view.</summary>
+    public TaskRowViewModel? Find(string taskId)
+    {
+        if (!_rows.TryGetValue(taskId, out var row)) return null;
+        if (!Active.Contains(row) && !Done.Contains(row)) Open(NoteView.Of(row.Task.ListId));
+        return row;
     }
 
     [RelayCommand]
@@ -430,6 +468,8 @@ public sealed partial class NoteViewModel : ObservableObject
 
     private void RefreshAfterMidnight()
     {
+        foreach (var row in _rows.Values.Where(r => r.Task.RemindAt is not null))
+            row.RefreshDue(); // a reminder that has passed is no longer shown
         if (_today == DateTime.Today) return;
         _today = DateTime.Today;
         foreach (var row in _rows.Values)

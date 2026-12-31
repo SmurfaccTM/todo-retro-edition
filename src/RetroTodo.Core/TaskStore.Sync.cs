@@ -143,10 +143,10 @@ public sealed partial class TaskStore
         var rows = new List<SyncRow>();
         while (r.Read())
         {
-            var agreed = r.IsDBNull(9) ? null
-                : new TaskFields(r.GetString(9), r.GetString(10), r.IsDBNull(11) ? null : ParseDate(r.GetString(11)), r.GetInt32(12) == 1);
-            rows.Add(new SyncRow(ReadTask(r), Text(r, 8), agreed, Text(r, 13), r.GetInt32(14),
-                r.GetInt32(15) == 1, r.GetInt32(16) != 0, r.GetInt32(16) == Final));
+            var agreed = r.IsDBNull(10) ? null
+                : new TaskFields(r.GetString(10), r.GetString(11), r.IsDBNull(12) ? null : ParseDate(r.GetString(12)), r.GetInt32(13) == 1);
+            rows.Add(new SyncRow(ReadTask(r), Text(r, 9), agreed, Text(r, 14), r.GetInt32(15),
+                r.GetInt32(16) == 1, r.GetInt32(17) != 0, r.GetInt32(17) == Final));
         }
         return rows;
     }

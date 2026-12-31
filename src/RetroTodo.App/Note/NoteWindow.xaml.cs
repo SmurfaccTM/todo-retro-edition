@@ -37,7 +37,8 @@ public partial class NoteWindow : Window
         InitializeComponent();
         DataContext = model;
         SyncButton.DataContext = SyncMenu.DataContext = SignOutMenu.DataContext = sync;
-        StateChanged += (_, _) => sync.IsNoteVisible = WindowState != WindowState.Minimized;
+        StateChanged += (_, _) => sync.IsNoteVisible = IsVisible && WindowState != WindowState.Minimized;
+        IsVisibleChanged += (_, _) => sync.IsNoteVisible = IsVisible && WindowState != WindowState.Minimized;
         if (double.TryParse(store.GetSetting("note.width"), CultureInfo.InvariantCulture, out var width))
             Width = Math.Clamp(width, MinPaper, MaxPaper) + SideMargins;
 
@@ -53,12 +54,30 @@ public partial class NoteWindow : Window
 
     private double SideMargins => NoteRoot.Margin.Left + NoteRoot.Margin.Right;
 
-    public void BringForward()
+    /// <summary>The person put the note away; the app keeps running next to the clock.</summary>
+    public event Action? Hidden;
+
+    /// <param name="taskId">A task to show.</param>
+    public void BringForward(string? taskId)
     {
+        Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         KeepOnScreen();
         Activate();
         NewTask.Focus();
+        if (taskId is null || _model.Find(taskId) is not { } row) return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            (ActiveList.ItemContainerGenerator.ContainerFromItem(row) as FrameworkElement)?.BringIntoView());
+    }
+
+    public void BringForward() => BringForward(null);
+
+    public void HideToTray()
+    {
+        CommitText();
+        SavePosition();
+        Hide();
+        Hidden?.Invoke();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -77,6 +96,7 @@ public partial class NoteWindow : Window
     {
         CommitText();
         SavePosition();
+        if (_handle != 0) _store.SetSetting("note.hidden", IsVisible ? "no" : "yes");
         base.OnClosing(e);
     }
 
@@ -217,6 +237,12 @@ public partial class NoteWindow : Window
 
     private nint OnMessage(nint window, int message, nint wParam, nint lParam, ref bool handled)
     {
+        // Alt+F4 and Close on the taskbar put the note away too. Quit is in the menus.
+        if (message == NativeWindow.WmSysCommand && (wParam & 0xFFF0) == NativeWindow.ScClose)
+        {
+            HideToTray();
+            handled = true;
+        }
         // In desktop placement, clicking the note must not lift it above other windows.
         if (message == NativeWindow.WmWindowPosChanging && _placement == Placement.Desktop)
         {
@@ -243,7 +269,7 @@ public partial class NoteWindow : Window
     private void Title_KeyDown(object sender, KeyEventArgs e)
     {
         var box = (TextBox)sender;
-        if (e.Key == Key.Tab && box.DataContext is TaskRowViewModel row)
+        if (e.Key == Key.Tab && box.Name == "TitleBox" && box.DataContext is TaskRowViewModel row)
         {
             // Where a row can't go further in or out, Tab moves the focus as usual.
             CommitText();
@@ -436,7 +462,9 @@ public partial class NoteWindow : Window
 
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
-    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+    private void Hide_Click(object sender, RoutedEventArgs e) => HideToTray();
+
+    private void Quit_Click(object sender, RoutedEventArgs e) => Close();
 }
 
 public sealed class HiddenWhenTrue : IValueConverter

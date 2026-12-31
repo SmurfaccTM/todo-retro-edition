@@ -13,6 +13,9 @@ public sealed class TaskItem
     /// <summary>The task this is a subtask of. There is only one level of subtasks.</summary>
     public string? ParentId { get; set; }
 
+    /// <summary>When to remind the person. Google has no place for this, so it stays on this PC.</summary>
+    public DateTimeOffset? RemindAt { get; set; }
+
     public bool IsCompleted => CompletedAt is not null;
 }
 

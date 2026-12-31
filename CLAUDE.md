@@ -1,0 +1,63 @@
+# To Do - Retro Edition
+
+A Windows 11 to-do app that looks like one Windows XP era sticky note and syncs with Google Tasks. C# / .NET 10, WPF.
+The note is both the app and the desktop widget; there is no other main window. The public name is "To Do - Retro Edition".
+
+## Commands
+
+```powershell
+dotnet build src/RetroTodo.App
+dotnet test tests/RetroTodo.Core.Tests          # about 10 seconds
+dotnet run --project src/RetroTodo.App          # not installed: no scheduled reminders, no start with Windows
+powershell -ExecutionPolicy Bypass -File scripts/install.ps1     # build, install or update, start
+powershell -ExecutionPolicy Bypass -File scripts/uninstall.ps1   # keeps the tasks
+```
+
+- `RETROTODO_DATA=<folder>` runs the app on another data folder. Always use it (or a package under another name) for trying
+  things; the default `%LOCALAPPDATA%\RetroTodo` holds the person's real tasks and Google sign-in.
+- `RETROTODO_SEEDS=first,count` makes the random sync test try other histories. Run a few hundred after changing the sync.
+- `RetroTodo.exe quit` closes a running copy properly.
+
+## Layout
+
+- `src/RetroTodo.Core`: no UI. `TaskStore` (SQLite), `SyncEngine`, `GoogleTasksApi`, `TaskOrder`, `QuickText`.
+- `src/RetroTodo.App`: `Note/`, `QuickAdd/`, `Tray/`, `Reminders/`, `Sync/`, `Themes/`, `Package/AppxManifest.xml`.
+- `tests/RetroTodo.Core.Tests`: `FakeGoogle` is a strict in-memory Google Tasks.
+- `docs/`: the public website with the privacy policy and terms.
+
+## Rules that are easy to break
+
+**Storage**
+- Change the database only by adding a numbered step to `TaskStore.Migrate()`. Never edit an old step.
+- `TaskStore.Update` saves text, date and tick only. Order, parent, list and reminder have their own methods.
+
+**Sync**
+- Every task keeps what Google last had ("base"). Compare both sides with it; never overwrite blindly.
+- Pull first, then push only what changed. For the same field, the unsent local edit wins.
+- An edited task that seems gone must be looked for in every list before it is sent again, or it gets duplicated.
+- Deletes are sent only after the 5 second undo has ended.
+- `SyncEngine` is not thread-safe. It runs on the UI thread, and the person can change things at every `await`.
+- Google has no due time, repeat or star fields. Order and parent change only through "move". Repeating tasks can't be
+  subtasks or change lists; a refused move is undone here.
+- Limit: 50,000 requests a day for the whole Google project, so lists out of view sync every 5 minutes.
+- The only Google permission is `https://www.googleapis.com/auth/tasks`. Google verified the app with it; asking for more, or
+  changing the app name, means a new review.
+
+**App**
+- Windows features (scheduled notifications, startup, widgets) need the package. Check `AppIdentity.IsInstalled`.
+- The package turns off AppData virtualization, so installed and uninstalled copies share the same tasks.
+- Do not use Ctrl+Alt shortcuts: that is AltGr, which types characters on many European keyboards.
+- The window is fixed and transparent; only the paper inside (`NoteRoot`) changes height. The position is saved in pixels.
+- Dates and labels are always in English (`InvariantCulture`), whatever the Windows language.
+- Search must compare with the invariant culture: in Croatian, "š" is a letter of its own.
+
+**Repository**
+- This repository is public. Never commit the Google client file, tokens, databases, `demo/` or personal details.
+- The policies in `docs/` are adapted from 37signals' (CC BY 4.0). Keep the credit.
+
+## Status
+
+Done: 1 offline note, 2 Google sync, 3 lists, subtasks, dragging, search, 4 tray, quick add, reminders, package.
+Next: 5 Widgets Board card; 6 sounds, streak stamp, paper colours, settings, keyboard and high-contrast checks, README.
+
+Not tested yet: 150% scaling, two monitors, a repeating Google task, moving a family between lists on the real Google.

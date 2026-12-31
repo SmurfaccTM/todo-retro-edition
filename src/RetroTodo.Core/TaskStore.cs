@@ -6,7 +6,7 @@ namespace RetroTodo.Core;
 /// <summary>Saves tasks and settings in a local SQLite file. Every change is written immediately.</summary>
 public sealed partial class TaskStore : IDisposable
 {
-    private const int SchemaVersion = 3;
+    private const int SchemaVersion = 4;
     private readonly SqliteConnection _db;
 
     public TaskStore(string path)
@@ -59,6 +59,26 @@ public sealed partial class TaskStore : IDisposable
         "UPDATE tasks SET title = $title, notes = $notes, due = $due, completed_at = $done WHERE id = $id",
         ("$id", task.Id), ("$title", task.Title), ("$notes", task.Notes), ("$due", FormatDate(task.Due)),
         ("$done", task.CompletedAt?.ToString("O", CultureInfo.InvariantCulture)));
+
+    public void SetReminder(string id, DateTimeOffset? at) => Execute(
+        "UPDATE tasks SET remind_at = $at, reminded = 0 WHERE id = $id", ("$id", id), ("$at", at?.ToUnixTimeSeconds()));
+
+    /// <summary>Gives each reminder whose time has come exactly once.</summary>
+    public IReadOnlyList<TaskItem> TakeDueReminders(DateTimeOffset now)
+    {
+        var due = new List<TaskItem>();
+        var args = ("$now", (object?)now.ToUnixTimeSeconds());
+        InTransaction(() =>
+        {
+            using (var cmd = Command(
+                $"SELECT {TaskColumns} FROM tasks WHERE remind_at <= $now AND reminded = 0 AND deleted = 0 AND completed_at IS NULL ORDER BY remind_at", args))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read())
+                    due.Add(ReadTask(r));
+            Execute("UPDATE tasks SET reminded = 1 WHERE remind_at <= $now AND reminded = 0", args);
+        });
+        return due;
+    }
 
     /// <summary>Puts a task under a parent (or none), right after a sibling (or first). Its subtasks come along.</summary>
     public void Move(string id, string? parentId, string? previousId) => InTransaction(() =>
@@ -164,7 +184,7 @@ public sealed partial class TaskStore : IDisposable
         return Convert.ToDouble(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
 
-    private const string TaskColumns = "id, title, notes, due, completed_at, sort_order, list_id, parent_id";
+    private const string TaskColumns = "id, title, notes, due, completed_at, sort_order, list_id, parent_id, remind_at";
 
     private static TaskItem ReadTask(SqliteDataReader r) => new()
     {
@@ -176,6 +196,7 @@ public sealed partial class TaskStore : IDisposable
         SortOrder = r.GetDouble(5),
         ListId = r.GetString(6),
         ParentId = Text(r, 7),
+        RemindAt = r.IsDBNull(8) ? null : DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(8)).ToLocalTime(),
     };
 
     private static string? Text(SqliteDataReader r, int column) => r.IsDBNull(column) ? null : r.GetString(column);
@@ -241,6 +262,15 @@ public sealed partial class TaskStore : IDisposable
                 ALTER TABLE tasks ADD COLUMN moved INTEGER NOT NULL DEFAULT 0;
                 UPDATE tasks SET base_list = 'default' WHERE remote_id IS NOT NULL OR create_started = 1;
                 PRAGMA user_version = 3;
+                COMMIT;
+                """);
+        if (version < 4) // reminders
+            Execute(
+                """
+                BEGIN;
+                ALTER TABLE tasks ADD COLUMN remind_at INTEGER;
+                ALTER TABLE tasks ADD COLUMN reminded INTEGER NOT NULL DEFAULT 0;
+                PRAGMA user_version = 4;
                 COMMIT;
                 """);
     }

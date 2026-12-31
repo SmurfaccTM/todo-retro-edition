@@ -5,7 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:note="clr-namespace:RetroTodo.App.Note"
         mc:Ignorable="d" d:DataContext="{d:DesignInstance note:NoteViewModel}"
-        Title="To Do - Retro Edition" Width="336" Height="600"
+        Title="To Do - Retro Edition" Icon="pack://application:,,,/RetroTodo;component/Assets/RetroTodo.ico" Width="336" Height="600"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="CanMinimize"
         WindowStartupLocation="Manual" UseLayoutRounding="True"
         FontFamily="{DynamicResource HandFont}" FontSize="14" Foreground="{DynamicResource InkBrush}">
@@ -39,7 +39,7 @@
                         </StackPanel>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,5,0,0">
                             <ToggleButton x:Name="More" Style="{StaticResource PenButton}" Content="&#x2026;" Opacity="0"
-                                          IsChecked="{Binding IsExpanded}" ToolTip="Notes, due date and list"
+                                          IsChecked="{Binding IsExpanded}" ToolTip="Notes, dates and list"
                                           AutomationProperties.Name="{Binding Title, StringFormat='Details: {0}'}"/>
                             <Button x:Name="Bin" Style="{StaticResource PenButton}" Content="&#x2715;" FontFamily="Segoe UI Symbol" Opacity="0"
                                     Command="{Binding DeleteCommand}" ToolTip="Delete"
@@ -64,6 +64,23 @@
                                     ToolTip="Clear due date" AutomationProperties.Name="Clear due date"
                                     Visibility="{Binding HasDue, Converter={StaticResource Shown}}"/>
                         </WrapPanel>
+                        <Button Style="{StaticResource PenButton}" Content="&#x23F0; Remind me&#x2026;" FontSize="12" Margin="-4,0" HorizontalAlignment="Left"
+                                Command="{Binding AddRemindCommand}" Visibility="{Binding HasRemind, Converter={StaticResource Hidden}}"/>
+                        <StackPanel Visibility="{Binding HasRemind, Converter={StaticResource Shown}}">
+                            <TextBlock FontSize="11.5" Margin="0,4,0,0" Foreground="{DynamicResource FadedInkBrush}">
+                                <Run Text="Remind me"/> <Run Text="{Binding RemindNote, Mode=OneWay}" Foreground="{DynamicResource RedPenBrush}"/>
+                            </TextBlock>
+                            <WrapPanel Margin="-2,0">
+                                <DatePicker SelectedDate="{Binding RemindDate}" Width="102" Margin="2,0" VerticalAlignment="Center"
+                                            Background="Transparent" BorderBrush="{DynamicResource RuleBrush}" Foreground="{DynamicResource InkBrush}"
+                                            FontFamily="Segoe UI" FontSize="11.5" AutomationProperties.Name="Reminder date"/>
+                                <TextBox x:Name="RemindTimeBox" Style="{StaticResource PaperTextBox}" Background="{DynamicResource FieldBrush}" Width="66" Margin="4,0" TextWrapping="NoWrap"
+                                         Padding="4,2" FontSize="12.5" MaxLength="5" Text="{Binding RemindTime, UpdateSourceTrigger=LostFocus}"
+                                         KeyDown="Title_KeyDown" AutomationProperties.Name="Reminder time"/>
+                                <Button Style="{StaticResource PenButton}" Content="&#x2715;" FontFamily="Segoe UI Symbol" Command="{Binding ClearRemindCommand}"
+                                        ToolTip="No reminder" AutomationProperties.Name="Clear reminder"/>
+                            </WrapPanel>
+                        </StackPanel>
                         <WrapPanel Margin="-4,2,-4,0">
                             <Button Style="{StaticResource PenButton}" Content="Move to list&#x2026;" FontSize="12" Click="MoveToList_Click"/>
                             <Button x:Name="Nest" Style="{StaticResource PenButton}" Content="{Binding NestText}" FontSize="12"
@@ -139,7 +156,7 @@
                     <MenuItem x:Name="SignOutMenu" Header="Sign out of Google" Click="SignOut_Click"
                               Visibility="{Binding IsSignedIn, Converter={StaticResource Shown}}"/>
                     <Separator/>
-                    <MenuItem Header="Quit" Click="Close_Click"/>
+                    <MenuItem Header="Quit" Click="Quit_Click"/>
                 </ContextMenu>
             </Grid.ContextMenu>
 
@@ -147,7 +164,7 @@
             <Border BorderBrush="{DynamicResource RedPenBrush}" BorderThickness="0,0,0,1" Margin="14,10,10,0" Padding="0,0,0,2">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Style="{StaticResource PenButton}" FontFamily="Segoe UI Symbol" Content="&#x2715;"
-                            Click="Close_Click" ToolTip="Close" AutomationProperties.Name="Close"/>
+                            Click="Hide_Click" ToolTip="Hide (stays next to the clock)" AutomationProperties.Name="Hide"/>
                     <Button DockPanel.Dock="Right" Style="{StaticResource PenButton}" FontFamily="Segoe UI Symbol" Content="&#x2013;"
                             Click="Minimize_Click" ToolTip="Minimise" AutomationProperties.Name="Minimise"/>
                     <ToggleButton DockPanel.Dock="Right" Style="{StaticResource PenButton}" FontFamily="Segoe UI Symbol" Content="&#x1F50D;"

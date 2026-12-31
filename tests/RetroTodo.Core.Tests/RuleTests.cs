@@ -42,4 +42,42 @@ public class RuleTests
     public void Dropping_a_task(int gap, bool wantSub, bool canBeSub, int landsAt, string? parent, string? previous) =>
         Assert.Equal(new DropPlace(landsAt, parent, previous),
             TaskOrder.Drop([("a", null), ("a1", "a"), ("a2", "a"), ("b", null)], gap, wantSub, canBeSub));
+
+    // Now: Thursday 31 December 2026, 10:00
+    [Theory]
+    [InlineData("Buy milk", "Buy milk", null, null)]
+    [InlineData("Buy milk tomorrow", "Buy milk", "2027-01-01", null)]
+    [InlineData("Buy milk TODAY ", "Buy milk", "2026-12-31", null)]
+    [InlineData("Dentist fri", "Dentist", "2027-01-01", null)]
+    [InlineData("Dentist on Thursday", "Dentist", "2027-01-07", null)] // today is Thursday, so the coming one
+    [InlineData("Dentist next fri", "Dentist", "2027-01-08", null)]
+    [InlineData("Dentist fri at 9", "Dentist", "2027-01-01", "2027-01-01 09:00")]
+    [InlineData("Dentist 5pm tomorrow", "Dentist", "2027-01-01", "2027-01-01 17:00")]
+    [InlineData("Call mum 17:30", "Call mum", "2026-12-31", "2026-12-31 17:30")]
+    [InlineData("Call mum at 9", "Call mum", "2027-01-01", "2027-01-01 09:00")] // 9 has passed
+    [InlineData("Call mum today at 9", "Call mum today at 9", null, null)] // impossible, so left alone
+    [InlineData("Pay rent 5 Jan", "Pay rent", "2027-01-05", null)]
+    [InlineData("Pay rent january 5", "Pay rent", "2027-01-05", null)]
+    [InlineData("Pay rent 5.1.", "Pay rent", "2027-01-05", null)]
+    [InlineData("Water plants in 2 weeks", "Water plants", "2027-01-14", null)]
+    [InlineData("Party 31 feb", "Party 31 feb", null, null)]
+    [InlineData("Friday", "Friday", null, null)]
+    [InlineData("tomorrow at 9", "tomorrow", "2027-01-01", "2027-01-01 09:00")]
+    [InlineData("Buy sun cream", "Buy sun cream", null, null)]
+    [InlineData("Catch the moon", "Catch the moon", null, null)]
+    [InlineData("Pay 12.50", "Pay 12.50", null, null)]
+    [InlineData("Read chapter 7", "Read chapter 7", null, null)]
+    [InlineData("Train 25:00", "Train 25:00", null, null)]
+    public void Quick_add_understands_endings(string text, string title, string? due, string? remind) =>
+        Assert.Equal(new QuickText(title, due is null ? null : DateOnly.Parse(due), remind is null ? null : DateTime.Parse(remind)),
+            QuickText.Parse(text, new DateTime(2026, 12, 31, 10, 0, 0)));
+
+    [Theory]
+    [InlineData("9", "09:00")]
+    [InlineData(" 17.45", "17:45")]
+    [InlineData("930", "09:30")]
+    [InlineData("24", null)]
+    [InlineData("soon", null)]
+    public void Times_as_people_type_them(string text, string? time) =>
+        Assert.Equal(time is null ? null : TimeOnly.Parse(time), QuickText.ParseTime(text));
 }

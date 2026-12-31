@@ -4,7 +4,7 @@ namespace RetroTodo.App.Note;
 
 internal static partial class NativeWindow
 {
-    public const int WmWindowPosChanging = 0x0046;
+    public const int WmWindowPosChanging = 0x0046, WmSysCommand = 0x0112, ScClose = 0xF060;
     public const uint NoSize = 0x0001, NoMove = 0x0002, NoZOrder = 0x0004, NoActivate = 0x0010;
     public static readonly nint Bottom = 1;
     private const uint NearestMonitor = 2;
@@ -32,6 +32,19 @@ internal static partial class NativeWindow
     [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point { public int X, Y; }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCursorPos(out Point point);
+
+    public static Rect WorkAreaAtMouse()
+    {
+        GetCursorPos(out var p);
+        return WorkArea(new Rect { Left = p.X, Top = p.Y, Right = p.X + 1, Bottom = p.Y + 1 });
+    }
 
     /// <summary>Usable area, in pixels, of the monitor nearest to a rectangle.</summary>
     public static Rect WorkArea(in Rect near)

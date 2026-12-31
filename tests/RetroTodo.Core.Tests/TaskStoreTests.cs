@@ -121,6 +121,25 @@ public sealed class TaskStoreTests : IDisposable
             .Select(t => (t.ParentId is null ? "" : "-") + t.Title).ToArray();
 
     [Fact]
+    public void Reminders_are_given_once_and_only_for_open_tasks()
+    {
+        var now = DateTimeOffset.Now;
+        var (a, b, c, d) = (_store.Add("a"), _store.Add("b"), _store.Add("done"), _store.Add("deleted"));
+        foreach (var t in new[] { a, c, d }) _store.SetReminder(t.Id, now.AddMinutes(-1));
+        _store.SetReminder(b.Id, now.AddMinutes(10));
+        c.CompletedAt = now;
+        _store.Update(c);
+        _store.Delete(d.Id);
+        Reopen();
+        Assert.Equal(["a"], _store.TakeDueReminders(now).Select(t => t.Title));
+        Assert.Empty(_store.TakeDueReminders(now));
+        _store.SetReminder(a.Id, now.AddMinutes(5)); // snoozed
+        Assert.Equal(["a", "b"], _store.TakeDueReminders(now.AddMinutes(11)).Select(t => t.Title));
+        _store.SetReminder(a.Id, null);
+        Assert.Null(_store.GetTasks().Single(t => t.Title == "a").RemindAt);
+    }
+
+    [Fact]
     public void Tasks_can_be_moved_and_nested()
     {
         var (a, b, c, d) = (_store.Add("a"), _store.Add("b"), _store.Add("c"), _store.Add("d"));
