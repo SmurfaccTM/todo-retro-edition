@@ -140,6 +140,8 @@
                     <MenuItem x:Name="PlaceTop" Header="Always on top" Tag="Top" Click="Placement_Click"/>
                     <MenuItem x:Name="PlaceDesktop" Header="On desktop (behind other windows)" Tag="Desktop" Click="Placement_Click"/>
                     <Separator/>
+                    <MenuItem Header="Settings&#x2026;" Click="Settings_Click"/>
+                    <Separator/>
                     <MenuItem x:Name="SyncMenu" Click="Sync_Click">
                         <MenuItem.Style>
                             <Style TargetType="MenuItem">
@@ -278,7 +280,7 @@
             </Grid>
 
             <Button x:Name="SyncButton" Grid.Row="4" Style="{StaticResource PenButton}" Content="{Binding Status}" Click="Sync_Click"
-                    FontSize="11" MinHeight="20" Margin="12,0,30,2" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    FontSize="11" MinHeight="20" Margin="12,0,100,2" HorizontalAlignment="Left" VerticalAlignment="Center"
                     AutomationProperties.LiveSetting="Polite">
                 <Button.ToolTip>
                     <ToolTip Content="{Binding Detail}">
@@ -294,11 +296,17 @@
                     </ToolTip>
                 </Button.ToolTip>
             </Button>
+            <!-- Rubber stamp for days in a row -->
+            <Border x:Name="Stamp" Grid.Row="4" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,-7,32,5" Padding="5,0"
+                    BorderBrush="{DynamicResource RedPenBrush}" BorderThickness="1.6" CornerRadius="3" RenderTransformOrigin="0.5,0.5" Background="Transparent">
+                <Border.RenderTransform><RotateTransform Angle="-5"/></Border.RenderTransform>
+                <TextBlock x:Name="StampText" FontFamily="Courier New" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource RedPenBrush}"/>
+            </Border>
         </Grid>
 
         <!-- Sticky tape -->
         <Rectangle Width="92" Height="24" VerticalAlignment="Top" Margin="0,-13,0,0" IsHitTestVisible="False"
-                   Fill="#A8F4F0DC" Stroke="#50B8B090" StrokeThickness="0.6" RenderTransformOrigin="0.5,0.5">
+                   Fill="{DynamicResource TapeBrush}" Stroke="#50B8B090" StrokeThickness="0.6" RenderTransformOrigin="0.5,0.5">
             <Rectangle.RenderTransform><RotateTransform Angle="-2"/></Rectangle.RenderTransform>
         </Rectangle>
 

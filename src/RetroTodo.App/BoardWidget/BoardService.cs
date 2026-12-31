@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using Microsoft.Windows.Widgets;
 using Microsoft.Windows.Widgets.Providers;
 using RetroTodo.App.Note;
+using RetroTodo.App.Settings;
 using RetroTodo.Core;
 
 namespace RetroTodo.App.BoardWidget;
@@ -27,18 +28,31 @@ public sealed class BoardService : IDisposable
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly BoardRegistration _registration;
-    private readonly CardPictures _pictures = new(
-        Picture("card-light"), Picture("card-dark"), Picture("box-light"), Picture("box-dark"), Picture("tick-light"), Picture("tick-dark"));
+    private readonly Preferences _preferences;
+    private CardPictures _pictures;
     private Task _sending = Task.CompletedTask;
 
-    public BoardService(NoteViewModel note, Action<string> openTask, Action quickAdd)
+    public BoardService(NoteViewModel note, Preferences preferences, Action<string> openTask, Action quickAdd)
     {
-        (_note, _openTask, _quickAdd) = (note, openTask, quickAdd);
+        (_note, _preferences, _openTask, _quickAdd) = (note, preferences, openTask, quickAdd);
+        _pictures = Pictures();
+        preferences.PropertyChanged += OnPreferenceChanged;
         _refresh.Tick += (_, _) => Refresh();
         note.Refreshed += RefreshSoon;
         note.Changed += RefreshSoon;
         _registration = new BoardRegistration(this);
         FindPinned();
+    }
+
+    private CardPictures Pictures() => new(
+        Link(_preferences.Paper.CardPicture(false)), Link(_preferences.Paper.CardPicture(true)),
+        Picture("box-light"), Picture("box-dark"), Picture("tick-light"), Picture("tick-dark"));
+
+    private void OnPreferenceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(Preferences.Paper)) return;
+        _pictures = Pictures();
+        Refresh();
     }
 
     /// <summary>Runs something on the UI thread, where the tasks live.</summary>
@@ -169,11 +183,14 @@ public sealed class BoardService : IDisposable
             new Uri($"pack://application:,,,/RetroTodo;component/BoardWidget/{name}.png")).Stream;
         var bytes = new byte[stream.Length];
         stream.ReadExactly(bytes);
-        return "data:image/png;base64," + Convert.ToBase64String(bytes);
+        return Link(bytes);
     }
+
+    private static string Link(byte[] png) => "data:image/png;base64," + Convert.ToBase64String(png);
 
     public void Dispose()
     {
+        _preferences.PropertyChanged -= OnPreferenceChanged;
         _refresh.Stop();
         _note.Refreshed -= RefreshSoon;
         _note.Changed -= RefreshSoon;

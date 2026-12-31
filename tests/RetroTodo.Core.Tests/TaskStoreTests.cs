@@ -96,7 +96,7 @@ public sealed class TaskStoreTests : IDisposable
                 CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', due TEXT,
                     completed_at TEXT, sort_order REAL NOT NULL, deleted INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-                INSERT INTO tasks (id, title, sort_order) VALUES ('a', 'old task', 1);
+                INSERT INTO tasks (id, title, sort_order, completed_at) VALUES ('a', 'old task', 1, '2026-12-26T12:00:00.0000000+01:00');
                 PRAGMA user_version = 1;
                 """;
             cmd.ExecuteNonQuery();
@@ -104,6 +104,7 @@ public sealed class TaskStoreTests : IDisposable
         using var store = new TaskStore(path);
         Assert.Equal("old task", Assert.Single(store.GetTasks()).Title);
         Assert.Null(Assert.Single(store.GetSyncRows()).RemoteId);
+        Assert.Equal([new DateOnly(2026, 12, 26)], store.GetDoneDays());
     }
 
     [Fact]
@@ -206,5 +207,28 @@ public sealed class TaskStoreTests : IDisposable
         Assert.False(Assert.Single(store.GetSyncRows()).Unsent);
         var list = Assert.Single(store.GetSyncLists());
         Assert.Equal(("L", new DateTimeOffset(2026, 12, 26, 10, 0, 0, TimeSpan.Zero)), (list.RemoteId, list.Updated));
+    }
+
+    [Fact]
+    public void Days_with_a_finished_task_are_remembered()
+    {
+        var (a, b) = (_store.Add("a"), _store.Add("b"));
+        var now = new DateTimeOffset(DateTime.Today.AddHours(12));
+        void Finish(TaskItem task, DateTimeOffset? at)
+        {
+            task.CompletedAt = at;
+            _store.Update(task);
+        }
+        Finish(a, now);
+        Finish(b, now);
+        Finish(b, null);
+        Assert.Equal([DateOnly.FromDateTime(DateTime.Today)], _store.GetDoneDays()); // a still counts
+        Finish(a, null);
+        Assert.Empty(_store.GetDoneDays());
+        Finish(a, now.AddDays(-1));
+        _store.Delete(a.Id);
+        _store.FinishDelete(a.Id);
+        Reopen();
+        Assert.Equal([DateOnly.FromDateTime(DateTime.Today.AddDays(-1))], _store.GetDoneDays()); // also after it is deleted
     }
 }

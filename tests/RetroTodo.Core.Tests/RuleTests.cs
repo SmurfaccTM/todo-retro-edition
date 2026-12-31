@@ -80,4 +80,15 @@ public class RuleTests
     [InlineData("soon", null)]
     public void Times_as_people_type_them(string text, string? time) =>
         Assert.Equal(time is null ? null : TimeOnly.Parse(time), QuickText.ParseTime(text));
+
+    [Theory]
+    [InlineData("", 0, false)]
+    [InlineData("31", 1, true)]
+    [InlineData("29,30,31", 3, true)]
+    [InlineData("28,29,30", 3, false)] // still alive until midnight
+    [InlineData("28,29", 0, false)] // missed the 30th
+    [InlineData("27,29,30,31", 3, true)]
+    public void Streaks_count_days_in_a_row(string days, int expected, bool today) => Assert.Equal(new Streak(expected, today),
+        Streak.Of(days.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(d => new DateOnly(2026, 12, int.Parse(d))).ToHashSet(),
+            new DateOnly(2026, 12, 31)));
 }

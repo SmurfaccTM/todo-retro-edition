@@ -4,6 +4,8 @@ using RetroTodo.App.BoardWidget;
 using RetroTodo.App.Note;
 using RetroTodo.App.QuickAdd;
 using RetroTodo.App.Reminders;
+using RetroTodo.App.Settings;
+using RetroTodo.App.Sounds;
 using RetroTodo.App.Sync;
 using RetroTodo.App.Tray;
 using RetroTodo.Core;
@@ -25,6 +27,8 @@ public partial class App : Application
     private TrayIcon? _tray;
     private ReminderService? _reminders;
     private BoardService? _board;
+    private Preferences? _preferences;
+    private SettingsWindow? _settings;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -70,13 +74,23 @@ public partial class App : Application
                 Title, MessageBoxButton.OK, MessageBoxImage.Warning);
         };
 
+        _preferences = new Preferences(_store);
+        ApplyLook();
+        _preferences.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(Preferences.Paper) or nameof(Preferences.PlainFont)) ApplyLook();
+        };
+        SystemParameters.StaticPropertyChanged += OnWindowsLookChanged;
+
         _model = new NoteViewModel(_store);
+        _ = new NoteSounds(_model, _preferences);
         _sync = new SyncService(new GoogleAccount(folder), _store, _model);
-        _note = new NoteWindow(_model, _store, _sync);
+        _note = new NoteWindow(_model, _store, _sync, _preferences);
+        _note.SettingsWanted += OpenSettings;
         MainWindow = _note;
         _note.Closed += (_, _) => Shutdown();
         _key = new QuickAddKey(_store, OpenQuickAdd);
-        _tray = new TrayIcon(_note, _store, _sync, _key, OpenQuickAdd, Quit);
+        _tray = new TrayIcon(_note, _store, _sync, _key, OpenQuickAdd, OpenSettings, Quit);
         _reminders = new ReminderService(_model, _store, ShowReminderBalloon);
         _instance.Listen(Run);
 
@@ -118,13 +132,31 @@ public partial class App : Application
     {
         try
         {
-            _board = new BoardService(_model!, OpenDetails, OpenQuickAdd);
+            _board = new BoardService(_model!, _preferences!, OpenDetails, OpenQuickAdd);
         }
         catch (Exception e)
         {
             // Without the Widgets Board everything else still works.
             System.Diagnostics.Trace.TraceWarning("Widgets Board: " + e.Message);
         }
+    }
+
+    private void ApplyLook() => _preferences!.Paper.Apply(Resources, _preferences.PlainFont, SystemParameters.HighContrast);
+
+    private void OnWindowsLookChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SystemParameters.HighContrast)) ApplyLook();
+    }
+
+    private void OpenSettings()
+    {
+        if (_settings is null)
+        {
+            _settings = new SettingsWindow(_preferences!, _key!);
+            _settings.Closed += (_, _) => _settings = null;
+        }
+        _settings.Show();
+        _settings.Activate();
     }
 
     private void OpenDetails(string taskId)
@@ -155,6 +187,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        SystemParameters.StaticPropertyChanged -= OnWindowsLookChanged;
         _board?.Dispose();
         _reminders?.Dispose();
         _tray?.Dispose();

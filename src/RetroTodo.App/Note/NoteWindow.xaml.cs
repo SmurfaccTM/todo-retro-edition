@@ -11,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using RetroTodo.App.Settings;
 using RetroTodo.App.Sync;
 using RetroTodo.Core;
 
@@ -24,16 +25,19 @@ public partial class NoteWindow : Window
     private readonly NoteViewModel _model;
     private readonly TaskStore _store;
     private readonly SyncService _sync;
+    private readonly Preferences _preferences;
     private readonly RowDragger _dragger;
+    private TextBox? _tabbedInto;
     private nint _handle;
     private Placement _placement;
     private double _workArea = 800, _below = 800, _target = NoteHeight.Minimum;
 
-    public NoteWindow(NoteViewModel model, TaskStore store, SyncService sync)
+    public NoteWindow(NoteViewModel model, TaskStore store, SyncService sync, Preferences preferences)
     {
         _model = model;
         _store = store;
         _sync = sync;
+        _preferences = preferences;
         InitializeComponent();
         DataContext = model;
         SyncButton.DataContext = SyncMenu.DataContext = SignOutMenu.DataContext = sync;
@@ -50,9 +54,22 @@ public partial class NoteWindow : Window
         Deactivated += (_, _) => CommitText();
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(KeepOnScreen);
         SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
+        preferences.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Preferences.ScreenShare)) KeepOnScreen();
+            if (e.PropertyName == nameof(Preferences.ShowStreak)) ShowStamp();
+        };
+        model.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(NoteViewModel.Streak)) ShowStamp();
+        };
+        ShowStamp();
     }
 
     private double SideMargins => NoteRoot.Margin.Left + NoteRoot.Margin.Right;
+
+    /// <summary>The person wants to change the settings.</summary>
+    public event Action? SettingsWanted;
 
     /// <summary>The person put the note away; the app keeps running next to the clock.</summary>
     public event Action? Hidden;
@@ -135,7 +152,7 @@ public partial class NoteWindow : Window
     {
         var content = Tasks.DesiredSize.Height;
         var chrome = Header.DesiredSize.Height + UndoBar.DesiredSize.Height + AddLine.DesiredSize.Height + 26;
-        var (height, scrolls) = NoteHeight.Fit(content + chrome, _workArea, _below);
+        var (height, scrolls) = NoteHeight.Fit(content + chrome, _workArea, _below, _preferences.ScreenShare);
 
         BlankLines.Margin = new Thickness(14, Math.Min(content, 10_000), 10, 0);
         var bar = scrolls ? ScrollBarVisibility.Visible : ScrollBarVisibility.Hidden;
@@ -205,7 +222,7 @@ public partial class NoteWindow : Window
 
         _workArea = (work.Bottom - work.Top) / scale;
         _below = (work.Bottom - y) / scale;
-        Height = Math.Max(NoteHeight.Minimum, _workArea * NoteHeight.DefaultScreenShare)
+        Height = Math.Max(NoteHeight.Minimum, _workArea * _preferences.ScreenShare)
                  + NoteRoot.Margin.Top + NoteRoot.Margin.Bottom;
         FitHeight();
     }
@@ -214,6 +231,20 @@ public partial class NoteWindow : Window
         NativeWindow.NoSize | NativeWindow.NoZOrder | NativeWindow.NoActivate);
 
     private void OnDisplayChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(KeepOnScreen);
+
+    private void ShowStamp()
+    {
+        var streak = _model.Streak;
+        // One day is not a row yet.
+        Stamp.Visibility = _preferences.ShowStreak && streak.Days > 1 ? Visibility.Visible : Visibility.Collapsed;
+        StampText.Text = $"{streak.Days} DAYS";
+        Stamp.Opacity = streak.Today ? 0.9 : 0.45;
+        Stamp.ToolTip = streak.Today ? $"You finished something {streak.Days} days in a row"
+            : $"Finish a task today to keep your {streak.Days} days in a row";
+        System.Windows.Automation.AutomationProperties.SetName(StampText, (string)Stamp.ToolTip);
+    }
+
+    private void Settings_Click(object sender, RoutedEventArgs e) => SettingsWanted?.Invoke();
 
     // ---- Placement ----
 
@@ -269,6 +300,8 @@ public partial class NoteWindow : Window
     private void Title_KeyDown(object sender, KeyEventArgs e)
     {
         var box = (TextBox)sender;
+        // Someone walking through the note with Tab only passes by; after typing or clicking, Tab indents.
+        if (e.Key == Key.Tab && box == _tabbedInto && box.GetBindingExpression(TextBox.TextProperty) is not { IsDirty: true }) return;
         if (e.Key == Key.Tab && box.Name == "TitleBox" && box.DataContext is TaskRowViewModel row)
         {
             // Where a row can't go further in or out, Tab moves the focus as usual.
@@ -293,10 +326,15 @@ public partial class NoteWindow : Window
     private void Row_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not TaskRowViewModel row) return;
-        if (e.Key == Key.System && e.SystemKey is Key.Up or Key.Down && Keyboard.Modifiers == ModifierKeys.Alt)
+        if (e.Key == Key.System && e.SystemKey is Key.Up or Key.Down or Key.Left or Key.Right && Keyboard.Modifiers == ModifierKeys.Alt)
         {
             CommitText();
-            KeepFocus(() => _model.Shift(row, e.SystemKey == Key.Up));
+            KeepFocus(() => e.SystemKey switch
+            {
+                Key.Right => _model.Indent(row),
+                Key.Left => _model.Outdent(row),
+                _ => _model.Shift(row, e.SystemKey == Key.Up),
+            });
             e.Handled = true;
         }
         else if (e.Key == Key.Delete && e.OriginalSource is not TextBoxBase)
@@ -321,6 +359,7 @@ public partial class NoteWindow : Window
 
     private void Text_GotFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
+        _tabbedInto = Keyboard.IsKeyDown(Key.Tab) ? (TextBox)sender : null;
         if (((FrameworkElement)sender).DataContext is TaskRowViewModel row) row.IsEditing = true;
     }
 

@@ -65,6 +65,29 @@
         </Setter>
     </Style>
 
+    <!-- The same box with words after it -->
+    <Style x:Key="PenCheckBoxWithText" TargetType="CheckBox">
+        <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource PenFocus}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <DockPanel Background="Transparent">
+                        <CheckBox DockPanel.Dock="Left" Style="{StaticResource PenCheckBox}" Focusable="False" IsHitTestVisible="False" Margin="0,0,6,0"
+                                  VerticalAlignment="Top" IsChecked="{TemplateBinding IsChecked}"/>
+                        <ContentPresenter x:Name="Words" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Words" Property="Opacity" Value="0.6"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Text written straight on the paper -->
     <Style x:Key="PaperTextBox" TargetType="TextBox">
         <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>

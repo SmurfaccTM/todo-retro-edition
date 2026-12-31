@@ -21,7 +21,7 @@ powershell -ExecutionPolicy Bypass -File scripts/uninstall.ps1   # keeps the tas
 ## Layout
 
 - `src/RetroTodo.Core`: no UI. `TaskStore` (SQLite), `SyncEngine`, `GoogleTasksApi`, `TaskOrder`, `QuickText`, `BoardCard`.
-- `src/RetroTodo.App`: `Note/`, `QuickAdd/`, `Tray/`, `Reminders/`, `BoardWidget/`, `Sync/`, `Themes/`, `Package/AppxManifest.xml`.
+- `src/RetroTodo.App`: `Note/`, `QuickAdd/`, `Tray/`, `Reminders/`, `BoardWidget/`, `Settings/`, `Sounds/`, `Sync/`, `Themes/`, `Package/AppxManifest.xml`.
 - `tests/RetroTodo.Core.Tests`: `FakeGoogle` is a strict in-memory Google Tasks.
 - `docs/`: the public website with the privacy policy and terms.
 
@@ -55,6 +55,8 @@ powershell -ExecutionPolicy Bypass -File scripts/uninstall.ps1   # keeps the tas
   until it restarts. `install.ps1` does that.
 - Do not use Ctrl+Alt shortcuts: that is AltGr, which types characters on many European keyboards.
 - The window is fixed and transparent; only the paper inside (`NoteRoot`) changes height. The position is saved in pixels.
+- Colours come from `PaperTheme`; every pen needs a contrast of at least 4.5 on the darkest part of each paper.
+- `done_days` keeps the streak even when finished tasks are deleted.
 - Dates and labels are always in English (`InvariantCulture`), whatever the Windows language.
 - Search must compare with the invariant culture: in Croatian, "š" is a letter of its own.
 
@@ -64,7 +66,8 @@ powershell -ExecutionPolicy Bypass -File scripts/uninstall.ps1   # keeps the tas
 
 ## Status
 
-Done: 1 offline note, 2 Google sync, 3 lists, subtasks, dragging, search, 4 tray, quick add, reminders, package,
-5 Widgets Board card (works on the real board; notes page added after that). Next: 6 sounds, streak stamp, paper colours, settings, keyboard and high-contrast checks, README.
+All six planned phases are built: offline note, Google sync, organising, tray and reminders, Widgets Board card, and the finishing
+touches (paper colours, settings, sounds, streak stamp, README).
 
-Not tested yet: 150% scaling, two monitors, a repeating Google task, moving a family between lists on the real Google.
+Not tested yet: 150% scaling, two monitors, a repeating Google task, moving a family between lists on the real Google, a restart
+with "Start with Windows" on, Windows' own high contrast themes.

@@ -6,7 +6,7 @@ namespace RetroTodo.Core;
 /// <summary>Saves tasks and settings in a local SQLite file. Every change is written immediately.</summary>
 public sealed partial class TaskStore : IDisposable
 {
-    private const int SchemaVersion = 4;
+    private const int SchemaVersion = 5;
     private readonly SqliteConnection _db;
 
     public TaskStore(string path)
@@ -55,10 +55,45 @@ public sealed partial class TaskStore : IDisposable
     }
 
     /// <summary>Saves the text, date and tick. Moving a task is separate.</summary>
-    public void Update(TaskItem task) => Execute(
-        "UPDATE tasks SET title = $title, notes = $notes, due = $due, completed_at = $done WHERE id = $id",
-        ("$id", task.Id), ("$title", task.Title), ("$notes", task.Notes), ("$due", FormatDate(task.Due)),
-        ("$done", task.CompletedAt?.ToString("O", CultureInfo.InvariantCulture)));
+    public void Update(TaskItem task)
+    {
+        using var read = Command("SELECT completed_at FROM tasks WHERE id = $id", ("$id", task.Id));
+        var before = read.ExecuteScalar() is string text ? DateTimeOffset.Parse(text, CultureInfo.InvariantCulture) : (DateTimeOffset?)null;
+        Execute("UPDATE tasks SET title = $title, notes = $notes, due = $due, completed_at = $done WHERE id = $id",
+            ("$id", task.Id), ("$title", task.Title), ("$notes", task.Notes), ("$due", FormatDate(task.Due)),
+            ("$done", task.CompletedAt?.ToString("O", CultureInfo.InvariantCulture)));
+
+        if (task.CompletedAt is { } done) AddDoneDay(done);
+        // Unticked: the day only still counts if something else was finished on it.
+        else if (before is { } was && !DaysOfFinishedTasks().Contains(LocalDay(was)))
+            Execute("DELETE FROM done_days WHERE day = $day", ("$day", FormatDate(LocalDay(was))));
+    }
+
+    /// <summary>Every day on which a task was finished. Kept apart from the tasks, which may be deleted later.</summary>
+    public IReadOnlySet<DateOnly> GetDoneDays()
+    {
+        using var cmd = Command("SELECT day FROM done_days");
+        using var r = cmd.ExecuteReader();
+        var days = new HashSet<DateOnly>();
+        while (r.Read())
+            days.Add(ParseDate(r.GetString(0)));
+        return days;
+    }
+
+    private void AddDoneDay(DateTimeOffset at) =>
+        Execute("INSERT OR IGNORE INTO done_days (day) VALUES ($day)", ("$day", FormatDate(LocalDay(at))));
+
+    private HashSet<DateOnly> DaysOfFinishedTasks()
+    {
+        using var cmd = Command("SELECT completed_at FROM tasks WHERE completed_at IS NOT NULL");
+        using var r = cmd.ExecuteReader();
+        var days = new HashSet<DateOnly>();
+        while (r.Read())
+            days.Add(LocalDay(DateTimeOffset.Parse(r.GetString(0), CultureInfo.InvariantCulture)));
+        return days;
+    }
+
+    private static DateOnly LocalDay(DateTimeOffset at) => DateOnly.FromDateTime(at.LocalDateTime);
 
     public void SetReminder(string id, DateTimeOffset? at) => Execute(
         "UPDATE tasks SET remind_at = $at, reminded = 0 WHERE id = $id", ("$id", id), ("$at", at?.ToUnixTimeSeconds()));
@@ -273,6 +308,14 @@ public sealed partial class TaskStore : IDisposable
                 PRAGMA user_version = 4;
                 COMMIT;
                 """);
+        if (version < 5) // streaks
+            InTransaction(() =>
+            {
+                Execute("CREATE TABLE done_days (day TEXT PRIMARY KEY)");
+                foreach (var day in DaysOfFinishedTasks())
+                    Execute("INSERT INTO done_days (day) VALUES ($day)", ("$day", FormatDate(day)));
+                Execute("PRAGMA user_version = 5");
+            });
     }
 
     private SqliteCommand Command(string sql, params (string Name, object? Value)[] args)

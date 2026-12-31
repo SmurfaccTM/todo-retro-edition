@@ -16,12 +16,12 @@ public sealed class TrayIcon : IDisposable
     private readonly TaskStore _store;
     private readonly SyncService _sync;
     private readonly QuickAddKey _key;
-    private readonly Action _quickAdd, _quit;
+    private readonly Action _quickAdd, _settings, _quit;
     private Action? _balloonClicked;
 
-    public TrayIcon(NoteWindow note, TaskStore store, SyncService sync, QuickAddKey key, Action quickAdd, Action quit)
+    public TrayIcon(NoteWindow note, TaskStore store, SyncService sync, QuickAddKey key, Action quickAdd, Action settings, Action quit)
     {
-        (_note, _store, _sync, _key, _quickAdd, _quit) = (note, store, sync, key, quickAdd, quit);
+        (_note, _store, _sync, _key, _quickAdd, _settings, _quit) = (note, store, sync, key, quickAdd, settings, quit);
         using var stream = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/RetroTodo;component/Assets/RetroTodo.ico")).Stream;
         _icon = new Forms.NotifyIcon
         {
@@ -71,7 +71,7 @@ public sealed class TrayIcon : IDisposable
         Item("Quick add", _quickAdd).ShortcutKeyDisplayString = _key.IsWorking ? _key.Current.ToString() : "shortcut in use elsewhere";
         Item("Sync now", _sync.SyncNow, _sync.IsSignedIn);
         items.Add(new Forms.ToolStripSeparator());
-        Item("Quick add shortcut\u2026", () => new KeyWindow(_key).ShowDialog());
+        Item("Settings\u2026", _settings);
         var startup = Item("Start with Windows", ToggleStartup, false);
         items.Add(new Forms.ToolStripSeparator());
         Item("Quit", _quit);

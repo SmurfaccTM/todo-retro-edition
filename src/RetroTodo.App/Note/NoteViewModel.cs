@@ -112,12 +112,18 @@ public sealed partial class NoteViewModel : ObservableObject
     /// <summary>The person switched to another view.</summary>
     public event Action? ViewChanged;
 
+    /// <summary>The person finished a task.</summary>
+    public event Action? Ticked;
+
+    public event Action? ThrownAway;
+
     /// <summary>The rows were worked out again.</summary>
     public event Action? Refreshed;
 
     public void Save(TaskItem task)
     {
         _store.Update(task);
+        RefreshStreak();
         Changed?.Invoke();
     }
 
@@ -141,9 +147,15 @@ public sealed partial class NoteViewModel : ObservableObject
             if (row.IsDone != wasDone) row.IsPutAway = row.IsDone; // a row still being struck out moves by itself
         }
         Show();
+        RefreshStreak();
         OnPropertyChanged(nameof(Lists));
         OnPropertyChanged(nameof(ViewTitle));
     }
+
+    [ObservableProperty]
+    public partial Streak Streak { get; private set; }
+
+    private void RefreshStreak() => Streak = Streak.Of(_store.GetDoneDays(), Today);
 
     // ---- What is in view ----
 
@@ -387,6 +399,7 @@ public sealed partial class NoteViewModel : ObservableObject
         _undoTimer.Stop();
         _undoTimer.Start();
         NotifyUndo();
+        ThrownAway?.Invoke();
     }
 
     [RelayCommand]
@@ -409,6 +422,7 @@ public sealed partial class NoteViewModel : ObservableObject
     {
         if (row.IsDone)
         {
+            Ticked?.Invoke();
             foreach (var subtask in Subtasks(row))
                 subtask.IsDone = true;
             await Task.Delay(StrikeTime); // let the pen finish striking it out
@@ -499,6 +513,7 @@ public sealed partial class NoteViewModel : ObservableObject
         foreach (var row in _rows.Values)
             row.RefreshDue();
         Show();
+        RefreshStreak();
     }
 
     private void NotifyUndo()
